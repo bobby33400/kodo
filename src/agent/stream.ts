@@ -3,10 +3,10 @@ import { tr } from "../i18n.ts";
 import { MarkdownStream } from "../markdown.ts";
 import type { StreamUI } from "../providers/types.ts";
 import { clean } from "../safety.ts";
-import { activity, c, hasActivityBar, out, section, toolLabel } from "../ui.ts";
+import { activity, c, hasActivityBar, out, preparing, section, toolLabel } from "../ui.ts";
 
 export class AnswerView implements StreamUI {
-  private markdown = new MarkdownStream(out);
+  private markdown = new MarkdownStream();
   /** something was written, so the line has to be ended */
   private written = false;
   private inThinking = false;
@@ -35,16 +35,16 @@ export class AnswerView implements StreamUI {
   }
 
   text(delta: string) {
-    this.markdown.push(clean(delta));
+    this.markdown.push(delta);
     this.written = true;
   }
 
   toolStart(name: string) {
     this.markdown.flush();
     this.inThinking = false;
-    activity(tr`bereitet ${toolLabel(name)} vor`);
+    activity(preparing(name));
     // without a status bar, show progress in the output
-    if (!hasActivityBar()) out(c.gray(`\n… ${name}`));
+    if (!hasActivityBar()) out(c.gray(`\n… ${toolLabel(name)}`));
   }
 
   notice(message: string) {

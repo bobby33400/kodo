@@ -9,20 +9,23 @@
  *   search.ts        Ctrl+F
  *   aside.ts         /btw
  *   view.ts          drawing: input box, menu, status bar
- *   panels.ts        drawing: start screen, tasks, sidebar
+ *   sidebar.ts       drawing: what is worked on, what changed, where requests go
+ *   steps.ts         drawing: tasks by phase
+ *   panels.ts        drawing: start screen, gauges
  *   terminal.ts      full screen on and off, drawing only what changed
  *
  * Members without "private" are there for these files only; everyone else uses
  * start(), begin() and stop().
  */
-import { tr } from "./i18n.ts";
+import { count, tr } from "./i18n.ts";
 import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
 import type { AskInfo } from "./agent.ts";
 import type { App } from "./app.ts";
 import { clipboardImage, editText, editorCommand } from "./external.ts";
 import type { Suggestion } from "./menu.ts";
-import { loadPrefs } from "./prefs.ts";
+import { loadPrefs, savePrefs } from "./prefs.ts";
+import { clean, cleanLine } from "./safety.ts";
 import { stripAnsi } from "./text.ts";
 import { setTerminalBackground } from "./theme.ts";
 import { markMatches } from "./transcript.ts";
@@ -32,11 +35,13 @@ import { ConversationView } from "./tui/conversation.ts";
 import { InputBox } from "./tui/input.ts";
 import { handleKey, type Key } from "./tui/keys.ts";
 import { Mouse } from "./tui/mouse.ts";
-import { SIDEBAR_MIN_COLS, SIDEBAR_WIDTH, sidebar, taskPanel, welcome } from "./tui/panels.ts";
+import { welcome } from "./tui/panels.ts";
 import { Search } from "./tui/search.ts";
+import { SIDEBAR_FROM, sidebar, sidebarWidth } from "./tui/sidebar.ts";
+import { currentSteps, stepPanel } from "./tui/steps.ts";
 import { FG0, fg } from "./tui/style.ts";
 import { InputSorter, Terminal } from "./tui/terminal.ts";
-import { MAX_CHOICES, MAX_INPUT_ROWS, SPINNER, inputBox, statusBar, withMenu } from "./tui/view.ts";
+import { MAX_CHOICES, MAX_INPUT_ROWS, inputBox, spinSign, statusBar, withMenu } from "./tui/view.ts";
 
 /** An open question, answered in the input box. */
 type Question = AskInfo & {
@@ -47,6 +52,8 @@ type Question = AskInfo & {
 
 /** a second Ctrl+C within this time quits */
 const QUIT_MS = 3000;
+/** how long a note stays in the status bar */
+const NOTE_MS = 4000;
 
 export class Tui {
   readonly app: App;
@@ -75,7 +82,7 @@ export class Tui {
   /** a message or command is being handled */
   processing = false;
 
-  /** short note in the status bar until the next key */
+  /** short note in the status bar until the next key, see note() */
   hint = "";
   /** what the agent is doing, for the status bar */
   activityText = "";
@@ -85,6 +92,13 @@ export class Tui {
   lastTook = 0;
   /** frame of the spinning sign */
   spinner = 0;
+
+  /** what the user has chosen with Ctrl+B or /sidebar */
+  private sidebarSetting = loadPrefs().sidebar ?? "auto";
+  /** there was a job in this conversation: from then on the sidebar stays, so the text does not jump back and forth */
+  private jobSeen = false;
+  /** width of the main column when it was last drawn */
+  private drawnWidth = 0;
 
   lastKeyAt = 0;
   lastEsc = 0;
@@ -156,6 +170,10 @@ export class Tui {
     app.printStatus = false;
     app.takeWaiting = () => this.takeWaiting();
     app.onEditInput = (text) => this.setInput(this.input.collapse(text));
+    app.onSidebar = () => {
+      this.sidebarSetting = loadPrefs().sidebar ?? "auto";
+      this.scheduleRender();
+    };
   }
 
   private onData = (data: Buffer) => this.handleData(data);
@@ -289,7 +307,7 @@ export class Tui {
 
   /** Show in the conversation what the user entered. */
   private echo(text: string) {
-    const t = text.trim();
+    const t = clean(text.trim()); // pasted text can contain anything
     const T = this.transcript;
     if (stripAnsi(T.lines.at(-1)!) !== "") T.write("\n");
     if (t.startsWith("/") || t.startsWith("!")) {
@@ -310,7 +328,7 @@ export class Tui {
     if (waiting) {
       this.setInput([...this.queue, this.input.text].filter((t) => t.trim()).join("\n\n"));
       this.transcript.section("plain");
-      this.transcript.write(c.gray(tr`\n↶ ${waiting} wartende Nachricht(en) zurück im Eingabefeld\n`));
+      this.transcript.write(c.gray(tr`\n↶ ${count(waiting, tr`wartende Nachricht`, tr`wartende Nachrichten`)} zurück im Eingabefeld\n`));
     }
     this.queue = [];
     this.app.abort();
@@ -378,13 +396,24 @@ export class Tui {
     return typed ? q.options.filter((o) => o.text.toLowerCase().includes(typed)) : q.options;
   }
 
+  /** Short note in the status bar. It goes away with the next key or by itself, so it does not hide for long what kodo is doing. */
+  note(text: string, ms = NOTE_MS) {
+    this.hint = text;
+    this.scheduleRender();
+    setTimeout(() => {
+      if (this.hint !== text) return;
+      this.hint = "";
+      this.scheduleRender();
+    }, ms).unref();
+  }
+
   /** Bell and, where the terminal supports it, a desktop notification – only when nobody is looking. */
   private notify(text: string, after: number) {
     if (loadPrefs().notify === false || this.focused === true) return;
     // terminals that do not report focus: only after a while without a key press
     if (this.focused === null && Date.now() - this.lastKeyAt < 10_000) return;
     if (after && Date.now() - this.busySince < after) return;
-    process.stdout.write(`\x07\x1b]9;${stripAnsi(text).replace(/[\x00-\x1f]/g, " ")}\x07`);
+    process.stdout.write(`\x07\x1b]9;${cleanLine(text)}\x07`);
   }
 
   // ---------------------------------------------------------------- input box
@@ -469,8 +498,7 @@ export class Tui {
   async pasteImage() {
     const file = await clipboardImage();
     if (file) return this.insert(this.pictureToken(file));
-    this.hint = tr`In der Zwischenablage ist kein Bild`;
-    this.scheduleRender();
+    this.note(tr`In der Zwischenablage ist kein Bild`);
   }
 
   /** Placeholder in the text that stands for a picture. */
@@ -528,13 +556,44 @@ export class Tui {
     return process.stdout.rows || 24;
   }
 
-  get hasSidebar() {
-    return this.cols >= SIDEBAR_MIN_COLS;
+  get hasSidebar(): boolean {
+    if (this.sidebarSetting === "off") return false;
+    if (this.sidebarSetting === "on") return this.cols >= SIDEBAR_FROM.wanted;
+    return this.cols >= (this.jobSeen ? SIDEBAR_FROM.job : SIDEBAR_FROM.always);
+  }
+
+  /** Ctrl+B. The choice is kept for the next start. */
+  toggleSidebar() {
+    if (this.hasSidebar) {
+      this.setSidebar("off");
+      this.note(tr`Seitenleiste aus · ⌃B zeigt sie wieder`);
+    } else if (this.cols < SIDEBAR_FROM.wanted) this.note(tr`Die Seitenleiste braucht mindestens ${SIDEBAR_FROM.wanted} Spalten, das Fenster hat ${this.cols}`);
+    else {
+      // "auto" is enough where it shows the sidebar anyway
+      this.setSidebar("auto");
+      if (!this.hasSidebar) this.setSidebar("on");
+    }
+    this.scheduleRender();
+  }
+
+  private setSidebar(setting: "auto" | "on" | "off") {
+    this.sidebarSetting = setting;
+    savePrefs({ sidebar: setting });
+  }
+
+  /** Open the sidebar when a job begins, and forget it when the conversation is cleared. */
+  private followJob() {
+    const { agent, busy } = this.app;
+    if (agent.tasks.length || agent.progress.hasChanges) this.jobSeen = true;
+    else if (!agent.messages.length && !busy) this.jobSeen = false;
+    // places on screen mean something else now
+    if (this.mainWidth !== this.drawnWidth) this.mouse.clear();
+    this.drawnWidth = this.mainWidth;
   }
 
   /** width of the main column (conversation, input, status) */
   get mainWidth() {
-    return this.hasSidebar ? this.cols - SIDEBAR_WIDTH : this.cols;
+    return this.hasSidebar ? this.cols - sidebarWidth(this.cols) : this.cols;
   }
 
   /** color of the current mode */
@@ -558,7 +617,8 @@ export class Tui {
     const room = Math.min(Math.floor(this.rows / 2), this.rows - this.boxRows - 6);
     const aside = this.aside?.rows(this.mainWidth, room, this.accent) ?? [];
     if (aside.length || this.hasSidebar || this.question) return aside;
-    return taskPanel(this.app.agent.tasks, this.mainWidth, this.rows);
+    const steps = currentSteps(this.app.agent, this.app.busy);
+    return stepPanel(steps, this.mainWidth, this.rows, spinSign(this), this.cols >= SIDEBAR_FROM.wanted);
   }
 
   /** rows left for the conversation: screen minus panel, input box (two borders) and status bar */
@@ -575,7 +635,7 @@ export class Tui {
     this.wasBusy = busy;
     if (busy && !this.spinnerTimer) {
       this.spinnerTimer = setInterval(() => {
-        this.spinner = (this.spinner + 1) % SPINNER.length;
+        this.spinner++;
         this.scheduleRender();
       }, 90);
     } else if (!busy && this.spinnerTimer) {
@@ -596,6 +656,7 @@ export class Tui {
   /** From top to bottom: conversation, panel, input box, status bar; the sidebar on the right. */
   render() {
     if (this.stopped || this.away) return;
+    this.followJob();
     const { rows, cols, mainWidth: width, app } = this;
     const layout = this.inputLayout();
     const inputRows = Math.min(MAX_INPUT_ROWS, layout.rows.length);
@@ -613,7 +674,7 @@ export class Tui {
     this.mouse.map = { height: Math.max(0, height - cut), width, spots: spots.slice(cut), inputY, inputTop, inputRows };
     this.terminal.draw({
       main: main.slice(cut),
-      side: this.hasSidebar ? sidebar(app.agent, app.root, rows) : null,
+      side: this.hasSidebar ? sidebar({ agent: app.agent, root: app.root, width: cols - width, height: rows, busy: app.busy, spin: spinSign(this) }) : null,
       rows,
       cols,
       mainWidth: width,

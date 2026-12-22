@@ -8,10 +8,11 @@ import { childEnv, clean, isSensitiveFile, resolveInside } from "../safety.ts";
 import { ALL_TOOLS, applyChange, planChange, type PlannedChange, type ToolDef } from "../tools.ts";
 import { activity, c, liveOutput, out, section, toolLabel, toolLine, toolResultLine } from "../ui.ts";
 import { ALL_FILES } from "./approvals.ts";
-import { askQuestion, presentPlan, showTasks } from "./dialog.ts";
+import { askQuestion, presentPlan } from "./dialog.ts";
 import { AutoFormat } from "./formatting.ts";
 import { toolResult, type ToolResult, type ToolUse } from "./messages.ts";
 import { SubAgents, invalidInput } from "./subagents.ts";
+import { showTasks } from "./tasks.ts";
 
 /** sub-agents working at the same time */
 const MAX_PARALLEL_AGENTS = 4;
@@ -95,12 +96,14 @@ export class ToolRunner {
       return failed(invalidInput(parsed.error.issues, use.input));
     }
     const input = parsed.data;
+    if (tool.name === "read_file") this.agent.progress.exploring(input.path);
+    else if (READERS.includes(tool.name) || tool.name === "agent") this.agent.progress.exploring();
     try {
       // these show themselves in their own way
       if (tool.name === "agent") return await this.subAgents.run(use, input, signal);
       if (tool.name === "tasks") return toolResult(use, showTasks(this.agent, input.tasks));
       if (tool.name === "ask_user") return toolResult(use, await askQuestion(this.agent, input.question, input.options ?? [], signal));
-      if (tool.name === "present_plan") return toolResult(use, await presentPlan(this.agent, input.plan, signal));
+      if (tool.name === "present_plan") return toolResult(use, await presentPlan(this.agent, input.plan, input.steps ?? [], signal));
 
       toolLine(tool.name, tool.describe(input));
       const result = await this.perform(tool, input, signal, this.started.get(use));
@@ -145,6 +148,7 @@ export class ToolRunner {
     const written = await applyChange(change);
     const formatted = await format?.();
     agent.changes.record({ path: change.path, before: change.before, after: formatted?.after ?? change.after });
+    agent.progress.fileChanged(change.path);
     return written + (formatted?.note ?? "");
   }
 
@@ -172,11 +176,16 @@ export class ToolRunner {
 
   /** Run a command and record the files it changed (in Git projects), so /undo covers them. */
   private async exec(command: string, signal: AbortSignal, timeoutMs: number): Promise<ExecResult> {
-    const { root, opts, changes } = this.agent;
+    const { root, opts, changes, progress } = this.agent;
     const checkpoint = await Checkpoint.create(root);
+    const finished = progress.commandStarted(command);
     const result = await runCommand(command, { cwd: root, env: childEnv(opts.hiddenEnv, opts.passEnv), signal, timeoutMs, onData: liveOutput() });
     const seen = await checkpoint?.finish();
-    seen?.changes.forEach((change) => changes.record(change));
+    seen?.changes.forEach((change) => {
+      changes.record(change);
+      progress.fileChanged(change.path, true);
+    });
+    if (!result.aborted) finished(result.code === 0 && !result.timedOut);
     if (seen && !seen.complete) out(c.yellow(tr`    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n`));
     return result;
   }
@@ -222,7 +231,8 @@ function previewChange(change: PlannedChange, all: boolean): boolean {
   const { text, hidden } = renderDiff(lines, all ? Infinity : PREVIEW_LINES, change.path);
   const added = lines.filter((l) => l.kind === "+").length;
   const removed = lines.filter((l) => l.kind === "-").length;
-  out(c.gray(tr`    ${change.before ? tr`Änderung` : tr`Neue Datei`}: +${added} −${removed} Zeilen\n`) + (text ? text + "\n" : ""));
+  const size = [added ? `+${added}` : "", removed ? `−${removed}` : ""].filter(Boolean).join(" ") || "0";
+  out(c.gray(`    ${change.before ? tr`Änderung` : tr`Neue Datei`}: ${size} ${added + removed === 1 ? tr`Zeile` : tr`Zeilen`}\n`) + (text ? text + "\n" : ""));
   if (hidden) out(c.yellow(tr`    … ${hidden} weitere Zeilen nicht gezeigt – mit v vollständig anzeigen\n`));
   return hidden > 0;
 }

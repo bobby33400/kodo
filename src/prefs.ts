@@ -1,4 +1,4 @@
-/** Display settings kodo changes itself (/theme, /language, /notify): ~/.kodo/ui.json. No keys, no prompts. */
+/** Display settings kodo changes itself (/theme, /language, /notify, /sidebar …): ~/.kodo/ui.json. No keys, no prompts. */
 import fs from "node:fs";
 import nodePath from "node:path";
 import { kodoHome } from "./config.ts";
@@ -7,6 +7,8 @@ export interface Prefs {
   theme?: string;
   language?: string;
   notify?: boolean;
+  /** sidebar: "auto" (default) = in wide windows, and in medium ones during a job */
+  sidebar?: "auto" | "on" | "off";
   /** true: the model may use sub-agents (off by default, they cost extra tokens) */
   agents?: boolean;
   /** format changed files: true = with the project's formatter, false = never */

@@ -10,13 +10,35 @@ Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Cla
 - **Verlauf in Blöcken:** eigene Nachrichten hinterlegt, Tool-Aufrufe in je einer Zeile (`▸ Read  src/app.ts · 40 Zeilen`), Code und Diffs mit Syntaxfarben, Tabellen passen sich der Fensterbreite an
 - **Datenfluss in einer Zeile:** `↗ Firmen-KI · ki.example.com/v1 · app.ts, format.ts · 5,8 KB`; Einzelheiten mit Strg+O oder `/datenfluss`
 - **Freigaben zum Auswählen:** ↑ ↓ und Enter, oder `y`, `a`, `n` tippen. Vorausgewählt ist nichts.
-- **Aufgabenliste** bei größeren Aufträgen: Das Modell zeigt, was erledigt ist und woran es arbeitet
-- **Statusleiste** mit aktueller Tätigkeit und Dauer; **Seitenleiste** ab 120 Spalten mit Modell, Kontext, Verbrauch und geänderten Dateien
+- **Schritte rechts in der Seitenleiste:** Bei Aufträgen stehen dort die Aufgaben nach Phasen, siehe „Schritte verfolgen“
+- **Statusleiste** mit aktueller Tätigkeit und Dauer; in der **Seitenleiste** außerdem geänderte Dateien, Modell, Modus, Kontext und Datenschutz
 
 **Farbschemata:** `/theme auto|dark|light|ocean|forest|mono`. `auto` richtet sich nach dem Hintergrund des Terminals.
 **Sprache / Language:** `/language en` stellt die Oberfläche auf Englisch, `/language de` auf Deutsch. Auch: `KODO_LANG=en`.
 **Signal:** Liegt das Fenster im Hintergrund, meldet sich kodo mit einem Ton (und je nach Terminal einer Mitteilung), wenn es eine Freigabe braucht oder fertig ist. `/notify off` schaltet das ab.
-kodo merkt sich diese Einstellungen in `~/.kodo/ui.json`, ebenso `/format`, `/agents` und `/skills claude`.
+kodo merkt sich diese Einstellungen in `~/.kodo/ui.json`, ebenso `/sidebar`, `/format`, `/agents` und `/skills claude`.
+
+### Schritte verfolgen
+
+Gibst du einen Auftrag, zeigt die Seitenleiste rechts, wie weit kodo ist:
+
+```
+AUFGABEN ▰▰▰▰▱▱▱▱ 3/6
+Planung 2/2
+ ✓ Login-Code lesen
+ ✓ Ansatz für OAuth festlegen
+Umsetzung 1/3
+ ✓ Route /auth/callback anlegen
+ ◐ Token in der Sitzung speichern      ← daran arbeitet kodo gerade
+ ○ Alte Anmeldung entfernen
+Prüfung 0/1
+ ○ Tests ausführen
+```
+
+- Die Liste schreibt das Modell. Nimmst du im Plan-Modus einen Plan an, werden dessen Schritte zur Liste.
+- Führt das Modell keine Liste, steht dort **FORTSCHRITT**: was kodo selbst mitgezählt hat (gelesene Dateien, geänderte Dateien, letzte Prüfung). Ein Test zählt nur, wenn er nach der letzten Änderung lief.
+- Die Seitenleiste erscheint ab 120 Spalten, bei einem Auftrag schon ab 92. **Strg+B** blendet sie ein (ab 80 Spalten) und aus; `/sidebar auto` stellt die Automatik wieder her.
+- Ohne Seitenleiste stehen die nächsten Aufgaben über dem Eingabefeld. Ist das Fenster niedrig, lässt kodo Nebensachen weg; die aktuelle Aufgabe bleibt sichtbar.
 
 | Taste | Wirkung |
 |---|---|
@@ -32,6 +54,7 @@ kodo merkt sich diese Einstellungen in `~/.kodo/ui.json`, ebenso `/format`, `/ag
 | Strg+G | Nachricht im eigenen Editor schreiben (`$VISUAL` oder `$EDITOR`) |
 | Strg+V | Bild aus der Zwischenablage anhängen (macOS); Text fügst du wie gewohnt mit Cmd+V ein |
 | Strg+O | Tool-Ausgaben und Datenfluss auf- und zuklappen |
+| Strg+B | Seitenleiste ein- und ausblenden |
 | Strg+F | im Verlauf suchen, auch in zugeklappten Ausgaben (↑ ältere, ↓ neuere Treffer, Esc beendet) |
 | Strg+P / Strg+N | zur vorigen / nächsten eigenen Nachricht |
 | Strg+L | Bildschirm neu zeichnen |
@@ -228,6 +251,8 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 ### Fremde Ordner
 Bringt ein Ordner ein eigenes `.git` mit, zum Beispiel aus einer ZIP-Datei, können darin Programme eingetragen sein (Filter, Hooks). kodo startet sie nicht. Nur bei `/commit` laufen Hooks wie gewohnt; kodo nennt sie vorher und fragt. Mit eigenen Filtern des Ordners committet kodo gar nicht. Filter aus deinen eigenen Git-Einstellungen, etwa Git LFS, funktionieren weiter.
 
+Auch Dateinamen, Befehle und Antworten können präpariert sein. Steuerzeichen darin macht kodo sichtbar (`␛`), statt sie an das Terminal zu schicken. So können sie nichts verstecken und auch nicht die Zwischenablage oder den Fenstertitel ändern.
+
 ### Admin-Freigabeliste
 Ein Admin legt fest, welche **Anbieter, Endpunkte und Modelle** erlaubt sind – in einer Datei, die nur root ändern kann:
 
@@ -325,10 +350,11 @@ Tippe `/` für das Menü. Übersicht:
 | `/init` | AGENTS.md für das Projekt anlegen lassen |
 | `/copy`, `/copy code [n]` | letzte Antwort oder einen Code-Block daraus (ohne Nummer: den letzten) in die Zwischenablage |
 | `/export [datei]` | Unterhaltung als Markdown speichern |
-| `/yolo` | Rückfragen vor Änderungen an/aus |
+| `/yolo [on\|off]` | Rückfragen vor Änderungen an/aus. Ist alles ohne Rückfrage erlaubt, steht das rot am Eingabefeld. `off` nimmt auch jedes „Immer“ dieser Sitzung zurück |
 | `/datenfluss` | welche Daten an welchen Dienst gingen |
 | `/richtlinie` | Admin-Freigabeliste und Speicher-Einstellungen |
 | `/theme`, `/language`, `/notify` | Farbschema, Sprache, Signal |
+| `/sidebar [auto\|on\|off]` | Seitenleiste (oder Strg+B) |
 | `/cost` | Tokens, Kosten und Kontext-Auslastung |
 | `/exit` | beenden |
 
@@ -347,7 +373,7 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/select.ts` | Markieren und Kopieren mit der Maus |
 | `src/theme.ts`, `src/highlight.ts` | Farbschemata, Syntaxfarben |
 | `src/i18n.ts`, `src/en.ts` | Deutsch und Englisch: Texte stehen als tr`…` im Code, `en.ts` enthält die Übersetzung |
-| `src/tui.ts`, `src/tui/` | Vollbild-Oberfläche: Zustand und Ablauf; im Ordner Tasten, Maus, Eingabefeld, Suche, Zeichnen |
+| `src/tui.ts`, `src/tui/` | Vollbild-Oberfläche: Zustand und Ablauf; im Ordner Tasten, Maus, Eingabefeld, Suche, Seitenleiste, Zeichnen |
 | `src/ui.ts` | Farbpalette, Logo und Ausgabe-Bausteine (Tool-Zeilen, Diffs) |
 | `src/app.ts` | Sitzungslogik für beide Oberflächen: senden, Befehle, `!`-Shell, Abbrechen |
 | `src/commands.ts` | alle `/`-Befehle mit Beschreibung und Vorschlägen |
@@ -368,7 +394,7 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |
 | `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |
-| `src/agent.ts`, `src/agent/` | Agent: Unterhaltung und Schleife; im Ordner Anfragen, Tool-Ausführung, Freigaben, `/undo`, Kosten |
+| `src/agent.ts`, `src/agent/` | Agent: Unterhaltung und Schleife; im Ordner Anfragen, Tool-Ausführung, Freigaben, Aufgabenliste, Fortschritt, `/undo`, Kosten |
 | `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl; `types.ts` – gemeinsame Schnittstelle |
 | `src/tools.ts` | Tool-Definitionen (JSON-Schema + zod-Validierung) |
 | `src/session.ts` | Sitzungen speichern/laden |

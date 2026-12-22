@@ -1,20 +1,18 @@
-/** Tools with which the model talks to the user: questions, plans and the task list. */
+/** Tools with which the model talks to the user: questions and plans. */
 import { tr } from "../i18n.ts";
 import type { Agent } from "../agent.ts";
 import { MarkdownStream } from "../markdown.ts";
-import { clean } from "../safety.ts";
-import { activity, hasActivityBar, out, section } from "../ui.ts";
+import { out, section } from "../ui.ts";
 import { ALL_FILES, ALWAYS, YES, askUser, isAlways, isNo, isYes } from "./approvals.ts";
-import { TASK_MARK, type AskInfo, type Task } from "./types.ts";
-
-const oneLine = (s: string) => clean(s).replace(/\s+/g, " ");
+import { startPlan } from "./tasks.ts";
+import type { AskInfo } from "./types.ts";
 
 /** Print Markdown the model wrote outside of a streamed answer. */
 function show(text: string) {
   section("assistant");
   out("\n");
-  const markdown = new MarkdownStream(out);
-  markdown.push(clean(text).trim());
+  const markdown = new MarkdownStream();
+  markdown.push(text.trim());
   markdown.flush();
   out("\n");
   section("plain");
@@ -29,16 +27,11 @@ async function answerTo(agent: Agent, info: AskInfo): Promise<string | null> {
   }
 }
 
-/** "tasks": replace the task list. The full-screen view has its own place for it. */
-export function showTasks(agent: Agent, tasks: Task[]): string {
-  agent.tasks = tasks.map((t) => ({ ...t, title: oneLine(t.title) }));
-  if (!hasActivityBar()) out("\n" + agent.tasks.map((t) => `  ${TASK_MARK[t.status]} ${t.title}`).join("\n") + "\n");
-  activity(agent.tasks.find((t) => t.status === "in_progress")?.title ?? "");
-  return "ok";
-}
-
-/** "present_plan": show the plan; approving it switches to build mode. Returns what the model is told. */
-export async function presentPlan(agent: Agent, plan: string, signal: AbortSignal): Promise<string> {
+/**
+ * "present_plan": show the plan. Approving it switches to build mode, and its
+ * steps become the task list. Returns what the model is told.
+ */
+export async function presentPlan(agent: Agent, plan: string, steps: { title: string; phase?: string }[], signal: AbortSignal): Promise<string> {
   if (agent.mode !== "plan") return "Not in plan mode. The user expects you to do the work now, without a plan.";
   show(plan);
   if (!agent.opts.ask) return "The plan was shown. Nobody can approve it here; stop now.";
@@ -59,7 +52,10 @@ export async function presentPlan(agent: Agent, plan: string, signal: AbortSigna
   if (!isYes(a) && !isAlways(a)) return `The user wants the plan changed: ${answer}\nRevise it and present it again.`;
   if (isAlways(a)) agent.approvals.remember(ALL_FILES);
   agent.mode = "build";
-  return "The user approved the plan. You are in build mode now: carry it out.";
+  const approved = "The user approved the plan. You are in build mode now: carry it out.";
+  if (!steps.length) return approved;
+  startPlan(agent, steps);
+  return `${approved} Its steps are in the task list now, the first one in progress. Keep it up to date with the tasks tool.`;
 }
 
 /** "ask_user": a question with suggested answers. Returns what the model is told. */
@@ -68,7 +64,7 @@ export async function askQuestion(agent: Agent, question: string, options: strin
   show(question);
   const answer = await answerTo(agent, {
     label: tr`Frage von kodo`,
-    options: options.map((text, i) => ({ key: String(i + 1), text: oneLine(text) })),
+    options: options.map((text, i) => ({ key: String(i + 1), text })),
     other: options.length ? tr`oder eigene Antwort tippen` : tr`Antwort tippen`,
     kind: "question",
     signal,

@@ -5,7 +5,7 @@
  *
  * A new command also has to be put into a topic of /help, see topics().
  */
-import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
+import { LANGUAGES, count, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { askUser, YES, type Agent, type Effort, type Turn } from "./agent.ts";
@@ -18,8 +18,8 @@ import { activePolicy } from "./policy.ts";
 import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
 import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
-import { clean } from "./safety.ts";
-import { HANG } from "./text.ts";
+import { clean, cleanLine } from "./safety.ts";
+import { HANG, lineCount } from "./text.ts";
 import { runDoctor } from "./doctor.ts";
 import { runSetup } from "./setup.ts";
 import { toClipboard } from "./external.ts";
@@ -39,6 +39,8 @@ export interface CommandContext {
   busy(work: (signal: AbortSignal) => Promise<void>): Promise<void>;
   /** put text into the input box */
   editInput(text: string): void;
+  /** apply the new setting of the sidebar; false = this view has none */
+  sidebarChanged(): boolean;
   skills: Skill[];
   /** send a skill's instructions together with what the user typed */
   runSkill(skill: Skill, arg: string): Promise<void>;
@@ -75,6 +77,9 @@ const initPrompt = () => tr`Analysiere dieses Projekt und lege im Projektordner 
 - Befehle für Installation, Build, Tests, Lint und Start (nur solche, die es wirklich gibt)
 - Code-Stil und Konventionen, die du im Code siehst
 Schau dir dafür zuerst die Projektdateien an (package.json, README, Konfigurationsdateien, einige Quelldateien).`;
+
+/** File names for the user, on one line. */
+const names = (paths: string[]) => paths.map(cleanLine).join(", ");
 
 export const COMMANDS: Command[] = [
   {
@@ -285,9 +290,9 @@ export const COMMANDS: Command[] = [
     async run(ctx, arg) {
       if (!ctx.agent.undoAvailable) return void out(c.gray(tr`Nichts rückgängig zu machen.\n`));
       const { restored, conflicts } = await ctx.agent.undo(arg === "force");
-      if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
+      if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${names(restored)}\n`));
       if (conflicts.length) {
-        out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+        out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${names(conflicts)}\n`));
         out(c.gray(tr`  /undo force stellt auch diese Dateien wieder her – spätere Änderungen darin gehen dann verloren.\n`));
       }
       if (!(await isGitRepo(ctx.root))) out(c.gray(tr`Hinweis: Änderungen durch Shell-Befehle lassen sich nur in Git-Projekten zurücknehmen.\n`));
@@ -301,8 +306,8 @@ export const COMMANDS: Command[] = [
     async run(ctx) {
       if (!ctx.agent.redoAvailable) return void out(c.gray(tr`Es gibt kein /undo, das sich zurücknehmen lässt.\n`));
       const { restored, conflicts } = await ctx.agent.redo();
-      if (restored.length) out(c.green(tr`↷ Änderungen wieder da: ${restored.join(", ")}\n`));
-      if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+      if (restored.length) out(c.green(tr`↷ Änderungen wieder da: ${names(restored)}\n`));
+      if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${names(conflicts)}\n`));
     },
   },
   {
@@ -408,11 +413,11 @@ export const COMMANDS: Command[] = [
         const blocks = codeBlocks(text);
         // without a number the last one: usually the finished version
         const b = blocks[m[1] ? Number(m[1]) - 1 : blocks.length - 1];
-        if (!b) return void out(c.gray(blocks.length ? tr`Die Antwort hat nur ${blocks.length} Code-Block/Blöcke.\n` : tr`Die letzte Antwort enthält keinen Code-Block.\n`));
+        if (!b) return void out(c.gray(blocks.length ? tr`Die Antwort hat nur ${count(blocks.length, tr`Code-Block`, tr`Code-Blöcke`)}.\n` : tr`Die letzte Antwort enthält keinen Code-Block.\n`));
         text = b.text;
       }
       const ok = await toClipboard(text);
-      out(ok ? c.green(tr`✓ Kopiert (${text.split("\n").length} Zeilen).\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
+      out(ok ? c.green(tr`✓ Kopiert (${count(lineCount(text), tr`Zeile`, tr`Zeilen`)}).\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
     },
   },
   {
@@ -432,16 +437,25 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "yolo",
+    args: "[on|off]",
+    direct: true,
     get description() {
       return tr`Rückfragen vor Änderungen an/aus schalten`;
     },
-    run(ctx) {
-      ctx.agent.opts.autoApprove = !ctx.agent.opts.autoApprove;
-      out(
-        ctx.agent.opts.autoApprove
-          ? c.yellow(tr`⚠ Alle Tool-Aufrufe werden jetzt ohne Rückfrage ausgeführt.\n`)
-          : c.green(tr`Rückfragen vor Änderungen sind wieder an.\n`),
-      );
+    complete: () => [
+      { value: "on", hint: tr`alles ohne Rückfrage ausführen` },
+      { value: "off", hint: tr`wieder bei allem nachfragen, auch wo du „Immer“ gewählt hast` },
+    ],
+    run(ctx, arg) {
+      const { opts, approvals } = ctx.agent;
+      if (arg && arg !== "on" && arg !== "off") return void out(c.red("/yolo on · /yolo off\n"));
+      opts.autoApprove = arg ? arg === "on" : !opts.autoApprove;
+      if (opts.autoApprove) return void out(c.yellow(tr`⚠ Alle Tool-Aufrufe werden jetzt ohne Rückfrage ausgeführt.\n`));
+      // "ask again" means all of it, also what was allowed with "always" in this session
+      const allowed = approvals.granted;
+      approvals.forget();
+      out(c.green(tr`Rückfragen vor Änderungen sind wieder an.\n`));
+      if (allowed.length) out(c.gray(tr`Zurückgenommen: ${clean(allowed.join(", "))}\n`));
     },
   },
   {
@@ -469,6 +483,27 @@ export const COMMANDS: Command[] = [
       if (arg && !setLanguage(arg)) return void out(c.red(tr`Verfügbar: ${Object.keys(LANGUAGES).join(", ")}\n`));
       if (arg) savePrefs({ language: arg });
       out(c.gray(tr`Sprache: ${LANGUAGES[language()]}\n`));
+    },
+  },
+  {
+    name: "sidebar",
+    aliases: ["seitenleiste"],
+    args: "[auto|on|off]",
+    get description() {
+      return tr`Seitenleiste mit Schritten und geänderten Dateien (auch: Strg+B)`;
+    },
+    complete: () => [
+      { value: "auto", hint: tr`in breiten Fenstern, sonst sobald ein Auftrag läuft` },
+      { value: "on", hint: tr`immer, wenn das Fenster breit genug ist` },
+      { value: "off", hint: tr`nie; Schritte stehen dann über dem Eingabefeld` },
+    ],
+    run(ctx, arg) {
+      if (arg && !["auto", "on", "off"].includes(arg)) return void out(c.red("/sidebar auto · /sidebar on · /sidebar off\n"));
+      if (arg) savePrefs({ sidebar: arg as "auto" | "on" | "off" });
+      const there = ctx.sidebarChanged();
+      const setting = { auto: tr`automatisch`, on: tr`an`, off: tr`aus` }[loadPrefs().sidebar ?? "auto"];
+      out(c.gray(tr`Seitenleiste: ${setting}\n`));
+      if (!there) out(c.gray(tr`Es gibt sie nur in der Vollbild-Ansicht.\n`));
     },
   },
   {
@@ -618,8 +653,8 @@ async function runRewind(ctx: CommandContext) {
   }
   const { restored, conflicts } = await agent.rewind(turn, files);
   if (turn.mark !== undefined) getSink().cut?.(turn.mark);
-  if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
-  if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+  if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${names(restored)}\n`));
+  if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${names(conflicts)}\n`));
   ctx.editInput(turn.text);
 }
 
@@ -684,7 +719,7 @@ const commitPrompt = () => tr`Schreibe eine Commit-Nachricht für den folgenden 
 async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) {
   if (!(await isGitRepo(ctx.root))) return void out(c.gray(tr`Kein Git-Projekt.\n`));
   const p = await pendingCommit(ctx.root);
-  if (p.outside) return void out(c.yellow(tr`${p.outside} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n`));
+  if (p.outside) return void out(c.yellow(tr`${count(p.outside, tr`vorgemerkte Datei liegt`, tr`vorgemerkte Dateien liegen`)} außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n`));
   if (p.skipped.length) out(c.yellow(tr`Nicht dabei (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
   if (!p.files.length) return void out(c.gray(tr`Nichts zu committen.\n`));
   const programs = await commitPrograms(ctx.root);
@@ -801,7 +836,7 @@ export function topics(): { name: string; about: string; commands: string[] }[] 
     { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup", "doctor"] },
     { name: tr`erweitern`, about: tr`Skills, Sub-Agenten, eigene Befehle`, commands: ["skills", "agents"] },
     { name: tr`datenschutz`, about: tr`was wohin geht und was erlaubt ist`, commands: ["dataflow", "policy"] },
-    { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "notify", "help", "help-all", "exit"] },
+    { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "sidebar", "notify", "help", "help-all", "exit"] },
     { name: tr`tasten`, about: tr`Tastenkürzel und Eingabe`, commands: [] },
   ];
 }
@@ -818,6 +853,7 @@ const keys = (): [string, string][] => [
   ["PgUp PgDn", tr`im Verlauf scrollen`],
   [tr`Maus`, tr`Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile`],
   [tr`Strg+O`, tr`Tool-Ausgaben und Datenfluss auf- und zuklappen`],
+  [tr`Strg+B`, tr`Seitenleiste ein- und ausblenden`],
   [tr`Strg+F`, tr`im Verlauf suchen`],
   [tr`Strg+P / N`, tr`zur vorigen / nächsten eigenen Nachricht`],
   [tr`Strg+G`, tr`Nachricht im eigenen Editor schreiben ($EDITOR)`],
@@ -892,7 +928,7 @@ function toMarkdown(s: Session): string {
       const parts: string[] = [];
       for (const b of blocks) {
         if (b.type === "text" && b.text) parts.push(String(b.text));
-        if (b.type === "tool_use") parts.push(`> ⚙ \`${b.name}\` ${JSON.stringify(b.input).slice(0, 200)}`);
+        if (b.type === "tool_use" && b.name !== "tasks") parts.push(`> ⚙ \`${b.name}\` ${JSON.stringify(b.input).slice(0, 200)}`);
       }
       if (parts.length) md += `## kodo\n\n${parts.join("\n\n")}\n\n`;
     }

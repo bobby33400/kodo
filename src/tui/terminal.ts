@@ -4,6 +4,7 @@
  */
 import { StringDecoder } from "node:string_decoder";
 import { baseCodes, paint, themeName } from "../theme.ts";
+import { onlyColors } from "../safety.ts";
 import { displayWidth, truncate } from "../text.ts";
 import { ESC } from "./style.ts";
 
@@ -78,7 +79,7 @@ export class Terminal {
     }
     const next: string[] = [];
     for (let r = 0; r < f.rows; r++) {
-      const [line, side] = f.mark(r, truncate(f.main[r] ?? "", f.mainWidth), f.side?.[r] ?? "");
+      const [line, side] = f.mark(r, truncate(onlyColors(f.main[r] ?? ""), f.mainWidth), onlyColors(f.side?.[r] ?? ""));
       next.push(`${line}\0${side}`);
       if (this.shown[r] !== next[r]) buf += this.row(r, line, side, f, base);
     }

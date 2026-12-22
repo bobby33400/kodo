@@ -18,6 +18,9 @@ export function setLanguage(l: string | undefined): boolean {
   return true;
 }
 
+/** "1 Datei", "3 Dateien" */
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /** tr`Datei ${name} fehlt` – looked up as "Datei {0} fehlt". */
 export function tr(parts: TemplateStringsArray, ...values: unknown[]): string {
   const key = parts.reduce((s, p, i) => s + (i ? `{${i - 1}}` : "") + p, "");

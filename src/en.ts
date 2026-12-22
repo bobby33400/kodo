@@ -2,8 +2,6 @@
 export const en: Record<string, string> = {
   "\nOb der Anbieter Daten speichert oder zum Training nutzt, regeln seine Bedingungen – nicht kodo.\n":
     "\nWhether the provider stores data or trains on it is governed by its terms – not by kodo.\n",
-  "\n[{0} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]":
-    "\n[{0} protected file(s) with possible secrets not searched]",
   "\n[… Diff gekürzt]":
     "\n[… diff shortened]",
   "\nneue Datei {0} ({1} Bytes)\n":
@@ -34,8 +32,6 @@ export const en: Record<string, string> = {
     "    Binary file: {0} → {1} bytes\n",
   "    gesamt gesendet: {0} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n":
     "    total sent: {0} (every request includes the whole conversation so far)\n",
-  "    {0}: +{1} −{2} Zeilen\n":
-    "    {0}: +{1} −{2} lines\n",
   "    … {0} weitere Zeilen nicht gezeigt – mit v vollständig anzeigen\n":
     "    … {0} more lines not shown – press v to show everything\n",
   "    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n":
@@ -232,8 +228,6 @@ export const en: Record<string, string> = {
     "No model given for provider \"{0}\" (-m or \"models\" in the configuration).",
   "Für Anbieter \"{0}\" sind in der Konfiguration keine Modelle eingetragen (\"models\").":
     "Provider \"{0}\" has no models in the configuration (\"models\").",
-  "GEÄNDERT{0}":
-    "CHANGED{0}",
   "Geheime Datei {0} an {1} senden?":
     "Send secret file {0} to {1}?",
   "Git-Diff für die Commit-Nachricht":
@@ -388,8 +382,6 @@ export const en: Record<string, string> = {
     "turn questions before changes on or off",
   "Rückfragen vor Änderungen sind wieder an.\n":
     "Questions before changes are on again.\n",
-  "Rückmeldung {0} {1}":
-    "Response {0} {1}",
   "SITZUNG":
     "SESSION",
   "Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.":
@@ -436,16 +428,16 @@ export const en: Record<string, string> = {
     "token usage, cost and context",
   "Tool-Ergebnis":
     "Tool result",
-  "Treffer":
-    "matches",
+  "1 Treffer":
+    "1 match",
+  "{0} Treffer":
+    "{0} matches",
   "Unbekannter Anbieter: {0} (verfügbar: anthropic, openai). Eigene Anbieter in {1} eintragen.":
     "Unknown provider: {0} (available: anthropic, openai). Add your own providers in {1}.",
   "Unbekannter Befehl /{0} – tippe / für das Menü oder /help.\n":
     "Unknown command /{0} – type / for the menu or /help.\n",
   "Unterhaltung als Markdown-Datei speichern":
     "save the conversation as a Markdown file",
-  "VERBRAUCH":
-    "USAGE",
   "Verfügbar: {0}\n":
     "Available: {0}\n",
   "Verlauf zusammenfassen, um Kontext freizumachen":
@@ -568,8 +560,6 @@ export const en: Record<string, string> = {
     "{0}\n\nRecent commits:\n{1}\n\nFiles:\n{2}\n\nDiff:\n{3}",
   "{0}  ohne Rückfrage: {1} · gesperrt: {2}\n{3}    Sitzungen: {4} · Eingabeverlauf: {5} · Telemetrie: {6}\n":
     "{0}  without asking: {1} · blocked: {2}\n{3}  sessions: {4} · input history: {5} · telemetry: {6}\n",
-  "{0} ({1} Zeilen)":
-    "{0} ({1} lines)",
   "{0} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 {1}":
     "{0} contains an API key and is accessible to other users. Fix: chmod 600 {1}",
   "{0} in ({1} aus Cache) · {2} out":
@@ -582,8 +572,6 @@ export const en: Record<string, string> = {
     "{0} new",
   "{0} von {1}":
     "{0} of {1}",
-  "{0} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n":
-    "{0} staged file(s) are outside this project folder. Please commit from the repository's main folder.\n",
   "{0}: \"{1}\" muss eine Liste von Texten sein, z. B. [\"npm test\"].":
     "{0}: \"{1}\" must be a list of texts, e.g. [\"npm test\"].",
   "{0}Kontext {1}{2}":
@@ -596,18 +584,6 @@ export const en: Record<string, string> = {
     "{0}your coding agent in the terminal{1}",
   "{0}im Verlauf suchen …{1}":
     "{0}search the conversation …{1}",
-  "{0}noch keine Dateien{1}":
-    "{0}no files yet{1}",
-  "{0}noch nicht gemessen{1}":
-    "{0}not measured yet{1}",
-  "{0}speichern: {1} · {2} Anfragen{3}":
-    "{0}storing: {1} · {2} requests{3}",
-  "{0}{1} Nachricht(en) warten{2}":
-    "{0}{1} message(s) waiting{2}",
-  "{0}… {1} weitere{2}":
-    "{0}… {1} more{2}",
-  "{0}↑ {1} Zeilen · Esc springt nach unten{2}":
-    "{0}↑ {1} lines · Esc jumps to the end{2}",
   "{0}↑ ↓ wählen und Enter · {1}{2}":
     "{0}↑ ↓ choose and Enter · {1}{2}",
   "{0}○ keine Admin-Freigabeliste{1}":
@@ -662,7 +638,8 @@ export const en: Record<string, string> = {
   "Zusammenfassung": "Summary",
   "Commit-Nachricht": "Commit message",
   "plan (nur lesen)": "plan (read-only)",
-  "Nachrichten": "messages",
+  "1 Nachricht": "1 message",
+  "{0} Nachrichten": "{0} messages",
   "\n⚠ Maximal {0} Tool-Runden erreicht.\n": "\n⚠ Reached the maximum of {0} tool rounds.\n",
   "Unbekanntes Tool: {0}": "Unknown tool: {0}",
   "Alles zeigen": "Show everything",
@@ -691,7 +668,6 @@ export const en: Record<string, string> = {
   "Anmeldung": "Sign-in",
   "Unbekannte effort-Stufe: {0}": "Unknown effort level: {0}",
   "Geschrieben: {0}": "Written: {0}",
-  "Bearbeitet: {0} ({1} Ersetzung(en))": "Edited: {0} ({1} replacement(s))",
   "Plan ↔ Build": "plan ↔ build",
   "@datei": "@file",
   "!befehl": "!command",
@@ -723,7 +699,6 @@ export const en: Record<string, string> = {
   "Skill-Liste": "skill list",
   "[Einfügung {0}: {1} Zeilen]": "[Paste {0}: {1} lines]",
   "[Einfügung {0}: {1} Zeichen]": "[Paste {0}: {1} characters]",
-  "\n↶ {0} wartende Nachricht(en) zurück im Eingabefeld\n": "\n↶ {0} waiting message(s) back in the input box\n",
   "abbrechen": "abort",
   "Esc bricht ab": "Esc aborts",
   "Nochmal Strg+C beendet kodo": "Ctrl+C again quits kodo",
@@ -750,10 +725,8 @@ export const en: Record<string, string> = {
   "zu einer früheren Nachricht zurück und sie ändern (auch: Esc Esc)": "go back to an earlier message and change it (also: Esc Esc)",
   "Anbieter, API-Key und Modell einrichten": "set up provider, API key and model",
   "letzte Antwort oder einen Code-Block daraus kopieren": "copy the last answer or a code block from it",
-  "Die Antwort hat nur {0} Code-Block/Blöcke.\n": "The answer has only {0} code block(s).\n",
   "der letzte Code-Block": "the last code block",
   "Die letzte Antwort enthält keinen Code-Block.\n": "The last answer has no code block.\n",
-  "✓ Kopiert ({0} Zeilen).\n": "✓ Copied ({0} lines).\n",
   "Noch keine Nachricht, zu der du zurück könntest.\n": "No message to go back to yet.\n",
   "  (danach Dateien geändert)": "  (files changed since)",
   "Zu welcher Nachricht zurück?": "Go back to which message?",
@@ -836,7 +809,6 @@ export const en: Record<string, string> = {
   "    ✧ mit {0} formatiert\n": "    ✧ formatted with {0}\n",
   "Zwischenfrage": "Side question",
   "Datei {0}, Zeile {1}": "File {0}, line {1}",
-  "{0} (die Datei hat {1} Zeilen)": "{0} (the file has {1} lines)",
   "{0}: \"formatters\" muss Dateimuster und Befehle enthalten, z. B. {\"*.sql\": \"sqlfluff fix $FILE\"}.": "{0}: \"formatters\" must contain file patterns and commands, e.g. {\"*.sql\": \"sqlfluff fix $FILE\"}.",
   "<frage>": "<question>",
   "Zwischenfrage, die nicht in der Unterhaltung landet (auch während kodo arbeitet)": "side question that stays out of the conversation (also while kodo works)",
@@ -871,7 +843,6 @@ export const en: Record<string, string> = {
   "Auftrag des Modells an den Agenten": "Task from the model for the agent",
   "Auftrag": "Task",
   "Bericht: {0}": "Report: {0}",
-  "1 Anfrage": "1 request",
   "{0} Anfragen": "{0} requests",
   "1 Agent arbeitet": "1 agent working",
   "{0} Agenten arbeiten": "{0} agents working",
@@ -932,8 +903,6 @@ export const en: Record<string, string> = {
   "⚠ Dieser Ordner bringt eigene Git-Filter mit ({0}). Das sind Programme, die kodo nicht ausführt. Wenn du dem Ordner vertraust, committe selbst mit git.\n": "⚠ This folder brings its own Git filters ({0}). These are programs, and kodo does not run them. If you trust the folder, commit yourself with git.\n",
   "⚠ Beim Commit starten Programme dieses Projekts: {0}\n": "⚠ The commit starts programs of this project: {0}\n",
   "KODO {0} ist verfügbar, du hast {1}. {2}": "KODO {0} is available, you have {1}. {2}",
-  "{0} Problem(e): So kann kodo nicht arbeiten.": "{0} problem(s): kodo cannot work like this.",
-  "kodo ist einsatzbereit. {0} Hinweis(e) stehen oben.": "kodo is ready. {0} note(s) above.",
   "Alles in Ordnung.": "Everything is fine.",
   "Node {0} ist zu alt": "Node {0} is too old",
   "Mindestens Version {0} installieren: https://nodejs.org": "Install version {0} or later: https://nodejs.org",
@@ -966,4 +935,71 @@ export const en: Record<string, string> = {
   "    ✓ Gemerkt in ~/.kodo/config.json: {0}\n": "    ✓ Saved in ~/.kodo/config.json: {0}\n",
   "    ⚠ Gilt nur für diese Sitzung, Speichern ging nicht: {0}\n": "    ⚠ Only for this session, saving failed: {0}\n",
   "prüfen, ob alles funktioniert: Server, Key, Modell, Git": "check that everything works: server, key, model, Git",
+  "Die Antwort hat nur {0}.\n": "The answer has only {0}.\n",
+  "Code-Block": "code block",
+  "Code-Blöcke": "code blocks",
+  "✓ Kopiert ({0}).\n": "✓ Copied ({0}).\n",
+  "alles ohne Rückfrage ausführen": "run everything without asking",
+  "wieder bei allem nachfragen, auch wo du „Immer“ gewählt hast": "ask about everything again, also where you chose \"always\"",
+  "Zurückgenommen: {0}\n": "Taken back: {0}\n",
+  "Seitenleiste mit Schritten und geänderten Dateien (auch: Strg+B)": "sidebar with steps and changed files (also: Ctrl+B)",
+  "in breiten Fenstern, sonst sobald ein Auftrag läuft": "in wide windows, otherwise as soon as a job is running",
+  "immer, wenn das Fenster breit genug ist": "whenever the window is wide enough",
+  "nie; Schritte stehen dann über dem Eingabefeld": "never; steps are shown above the input box then",
+  "automatisch": "automatic",
+  "Seitenleiste: {0}\n": "Sidebar: {0}\n",
+  "Es gibt sie nur in der Vollbild-Ansicht.\n": "It only exists in the full-screen view.\n",
+  "{0} außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n": "{0} outside this project folder. Please commit from the main folder of the repository.\n",
+  "vorgemerkte Datei liegt": "staged file is",
+  "vorgemerkte Dateien liegen": "staged files are",
+  "Strg+B": "Ctrl+B",
+  "Seitenleiste ein- und ausblenden": "show and hide the sidebar",
+  "Aufgabenliste": "task list",
+  "Rückmeldung zu {0}": "result for {0}",
+  "Bestätigung der Aufgabenliste": "confirmation of the task list",
+  "{0}: So kann kodo nicht arbeiten.": "{0}: kodo cannot work like this.",
+  "Problem": "problem",
+  "Probleme": "problems",
+  "kodo ist einsatzbereit. {0} oben.": "kodo is ready. {0} above.",
+  "Hinweis steht": "note is",
+  "Hinweise stehen": "notes are",
+  "{0} (die Datei hat {1})": "{0} (the file has {1})",
+  "Bearbeitet: {0} ({1})": "Edited: {0} ({1})",
+  "Ersetzung": "replacement",
+  "Ersetzungen": "replacements",
+  "\n[{0} mit möglichen Geheimnissen nicht durchsucht]": "\n[{0} with possible secrets not searched]",
+  "geschützte Datei": "protected file",
+  "geschützte Dateien": "protected files",
+  "\n↶ {0} zurück im Eingabefeld\n": "\n↶ {0} back in the input box\n",
+  "wartende Nachricht": "waiting message",
+  "wartende Nachrichten": "waiting messages",
+  "Seitenleiste aus · ⌃B zeigt sie wieder": "Sidebar off · ⌃B brings it back",
+  "Die Seitenleiste braucht mindestens {0} Spalten, das Fenster hat {1}": "The sidebar needs at least {0} columns, the window has {1}",
+  "schreibt die Aufgabenliste": "writing the task list",
+  "schreibt den Plan": "writing the plan",
+  "formuliert eine Frage": "writing a question",
+  "Dateien": "files",
+  "Datei": "file",
+  "Suche": "search",
+  "Suchen": "searches",
+  "Analyse": "Analysis",
+  "Umsetzung": "Changes",
+  "nicht aktuell": "out of date",
+  "noch keine": "none yet",
+  "GEÄNDERT": "CHANGED",
+  "… {0} weitere": "… {0} more",
+  "⚠ ohne Rückfrage · /yolo": "⚠ without asking · /yolo",
+  "ohne Rückfrage: {0}": "without asking: {0}",
+  "{0}gespeichert: {1}{2}": "{0}stored: {1}{2}",
+  "gesendet: {0}": "sent: {0}",
+  "Anfrage": "request",
+  "Anfragen": "requests",
+  "{0} erledigt": "{0} done",
+  "{0} weitere": "{0} more",
+  "FORTSCHRITT": "PROGRESS",
+  "⌃B zeigt alle rechts": "⌃B shows all on the right",
+  " BUILD · OHNE RÜCKFRAGE ": " BUILD · AUTO-APPROVE ",
+  "↑ {0} · Esc springt nach unten": "↑ {0} · Esc jumps to the end",
+  "Nachricht wartet": "message waiting",
+  "Nachrichten warten": "messages waiting",
 };

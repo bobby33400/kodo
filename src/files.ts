@@ -1,9 +1,9 @@
 /** "@" in a message: suggesting project files, and attaching files, folders, line ranges and pictures. */
-import { tr } from "./i18n.ts";
+import { count, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { projectFiles } from "./tools.ts";
-import { resolveInside, isSensitiveFile } from "./safety.ts";
+import { cleanLine, resolveInside, isSensitiveFile } from "./safety.ts";
 import type { Suggestion } from "./menu.ts";
 import type { ImageInput } from "./agent.ts";
 
@@ -75,7 +75,7 @@ export class FileIndex {
       .slice(0, 50);
     if (!scored.length) return null;
     return {
-      items: scored.map(({ f }) => ({ value: "@" + f, label: f })),
+      items: scored.map(({ f }) => ({ value: "@" + f, label: cleanLine(f) })),
       from: line.length - m[1]!.length - 1,
     };
   }
@@ -119,7 +119,7 @@ export async function expandMentions(
         const all = (await fs.readFile(abs, "utf8")).replace(/\n$/, "").split("\n");
         const to = Math.min(lines.to, all.length);
         if (lines.from < 1 || lines.from > to) {
-          missing.push(tr`${mention} (die Datei hat ${all.length} Zeilen)`);
+          missing.push(tr`${mention} (die Datei hat ${count(all.length, tr`Zeile`, tr`Zeilen`)})`);
           continue;
         }
         const part = all.slice(lines.from - 1, to).map((l, i) => `${lines.from + i}\t${l}`).join("\n");

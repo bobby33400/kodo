@@ -41,6 +41,9 @@ export const padTo = (s: string, w: number) => s + " ".repeat(Math.max(0, w - di
 
 const TOKENS = /\x1b\[[0-9;]*m|[\s\S]\ufe0f?/gu;
 
+/** Lines of a file: a line break at the end does not start another one. */
+export const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
+
 /** Cut a string with color codes to a display width. */
 export function truncate(s: string, width: number): string {
   if (displayWidth(s) <= width) return s;

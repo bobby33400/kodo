@@ -1,12 +1,12 @@
 /** The lower part of the screen: input box with an open question, menu, and status bar. Only drawing. */
-import { tr } from "../i18n.ts";
+import { count, tr } from "../i18n.ts";
 import { storage } from "../session.ts";
 import { displayWidth, padTo, truncate } from "../text.ts";
 import type { Tui } from "../tui.ts";
 import { theme } from "../ui.ts";
 import type { InputLayout } from "./input.ts";
 import { contextGauge, costLabel } from "./panels.ts";
-import { BG0, FG0, bg, bold, duration, fg } from "./style.ts";
+import { BG0, FG0, bg, bold, duration, faint, fg } from "./style.ts";
 
 /** rows of the input text that are visible at once */
 export const MAX_INPUT_ROWS = 6;
@@ -14,11 +14,11 @@ export const MAX_INPUT_ROWS = 6;
 export const MAX_CHOICES = 8;
 const MAX_MENU_ROWS = 8;
 const MENU_WIDTH = 76;
-export const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/** Animated sign for work in progress; null while kodo waits for the user. */
+export const spinSign = (ui: Tui) => (ui.app.busy && !ui.question ? SPINNER[ui.spinner % SPINNER.length]! : null);
 /** black text on the colored badge */
 const BADGE_TEXT = 16;
-
-const faint = (s: string) => `${fg(theme.faint)}${s}${FG0}`;
 
 /** Color of the input box: shows at a glance what kodo expects. */
 export function boxColor(ui: Tui): number {
@@ -64,23 +64,27 @@ export function inputBox(ui: Tui, layout: InputLayout, top: number, height: numb
   ];
 }
 
-/** "╭─ BUILD ─────────── 2 Nachricht(en) warten ─╮" */
+/** "╭─ BUILD ─────────── 2 Nachrichten warten ─╮" */
 function topBorder(ui: Tui, width: number, border: (s: string) => string): string {
-  const name = badge(ui);
+  const name = badge(ui, width);
   const room = width - 6 - displayWidth(name);
   const label = room < 6 ? "" : truncate(boxLabel(ui, width), room);
   const fill = width - 3 - displayWidth(name) - (label ? displayWidth(label) + 3 : 0);
   return (
     border("╭─") +
-    `${bg(boxColor(ui))}${fg(BADGE_TEXT)}${bold(name)}${FG0}${BG0}` +
+    `${bg(unasked(ui) ? theme.red : boxColor(ui))}${fg(BADGE_TEXT)}${bold(name)}${FG0}${BG0}` +
     border("─".repeat(Math.max(0, fill))) +
     (label ? ` ${label} ${border("─")}` : "") +
     border("╮")
   );
 }
 
+/** Everything the model does runs without asking (/yolo). That has to be visible at all times. */
+const unasked = (ui: Tui) => ui.app.agent.opts.autoApprove && ui.app.agent.mode === "build" && !ui.question && !ui.search;
+
 /** What the input box is for right now, on the left of its border. */
-function badge(ui: Tui): string {
+function badge(ui: Tui, width: number): string {
+  if (unasked(ui)) return width < 60 ? " YOLO " : tr` BUILD · OHNE RÜCKFRAGE `;
   switch (ui.question?.kind ?? (ui.question ? "approval" : ui.search ? "search" : ui.app.agent.mode)) {
     case "approval":
       return tr` FREIGABE `;
@@ -107,8 +111,8 @@ function boxLabel(ui: Tui, width: number): string {
     return teal(`${n ? tr`${search.at + 1} von ${n}` : ui.input.text ? tr`keine Treffer` : tr`Text eingeben`} · ↑ ↓ · Esc`);
   }
   const { scroll } = ui.conversation;
-  if (scroll) return tr`${fg(theme.teal)}↑ ${scroll} Zeilen · Esc springt nach unten${FG0}`;
-  if (ui.queue.length) return tr`${fg(theme.teal)}${ui.queue.length} Nachricht(en) warten${FG0}`;
+  if (scroll) return teal(tr`↑ ${count(scroll, tr`Zeile`, tr`Zeilen`)} · Esc springt nach unten`);
+  if (ui.queue.length) return teal(count(ui.queue.length, tr`Nachricht wartet`, tr`Nachrichten warten`));
   return "";
 }
 
@@ -181,7 +185,7 @@ function waitingForAnswer(ui: Tui): string {
 
 function working(ui: Tui): string {
   const time = ui.busySince ? ` ${faint(duration(Date.now() - ui.busySince))}` : "";
-  return `${fg(boxColor(ui))}${SPINNER[ui.spinner]}${FG0} ${ui.activityText || tr`arbeitet`}${time} ${faint(`· ${tr`Esc bricht ab`}`)}`;
+  return `${fg(boxColor(ui))}${spinSign(ui)}${FG0} ${ui.activityText || tr`arbeitet`}${time} ${faint(`· ${tr`Esc bricht ab`}`)}`;
 }
 
 function ready(ui: Tui, room: number): string {

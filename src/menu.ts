@@ -2,6 +2,7 @@
 import { tr } from "./i18n.ts";
 import { cursorTo } from "node:readline";
 import type { Interface } from "node:readline";
+import { cleanLine } from "./safety.ts";
 
 export interface Suggestion {
   /** text that replaces the current token */
@@ -169,8 +170,8 @@ export class InlineMenu {
 
     const lines = visible.map((item, n) => {
       const idx = start + n;
-      const label = (item.label ?? item.value).padEnd(labelWidth);
-      const text = ` ${label}${item.hint ?? ""}`.slice(0, cols - 2);
+      const label = cleanLine(item.label ?? item.value).padEnd(labelWidth);
+      const text = ` ${label}${cleanLine(item.hint ?? "")}`.slice(0, cols - 2);
       return idx === this.selected ? `\x1b[7m${text.padEnd(Math.min(cols - 2, 60))}\x1b[0m` : `\x1b[90m${text}\x1b[0m`;
     });
     if (this.items.length > visible.length) {

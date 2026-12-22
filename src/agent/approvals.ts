@@ -2,7 +2,7 @@
 import { tr } from "../i18n.ts";
 import { allowForever } from "../config.ts";
 import { DEFAULT_DENY, judge, suggestRule } from "../permissions.ts";
-import { clean } from "../safety.ts";
+import { clean, cleanLine } from "../safety.ts";
 import { c, out } from "../ui.ts";
 import type { AgentOptions, AskInfo } from "./types.ts";
 
@@ -18,8 +18,14 @@ export const isNo = (a: string) => ["n", "nein", "no"].includes(a);
 /** Remembered under this key: all file changes. */
 export const ALL_FILES = "files";
 
-/** Ask with the choices spelled out for the line-by-line interface. */
-export function askUser(ask: NonNullable<AgentOptions["ask"]>, info: AskInfo): Promise<string> {
+/** Ask with the choices spelled out for the line-by-line interface. Paths and commands in the question come from the model. */
+export function askUser(ask: NonNullable<AgentOptions["ask"]>, question: AskInfo): Promise<string> {
+  const info = {
+    ...question,
+    label: cleanLine(question.label),
+    options: question.options.map((o) => ({ ...o, text: cleanLine(o.text) })),
+    other: cleanLine(question.other),
+  };
   const hint = [...info.options.map((o) => `${o.key} ${o.text}`), info.other].join(" · ");
   return ask(c.yellow(`  ${info.label} [${hint}]: `), info);
 }
@@ -62,6 +68,13 @@ export class Approvals {
     this.remembered.add(key);
   }
 
+  /** What runs without asking for the rest of the session, for the user to see. */
+  get granted(): string[] {
+    const named = [...this.remembered].map((key) => (key === ALL_FILES ? tr`Dateien` : key.slice(key.indexOf(":") + 1)));
+    return [...named, ...new Set(this.rules)].map(cleanLine);
+  }
+
+  /** Ask about everything again. */
   forget() {
     this.remembered.clear();
     this.rules = [];
@@ -116,8 +129,7 @@ export class Approvals {
       } else if (a === "v" && cut) q.preview(true);
       else if (isYes(a)) return true;
       else if (q.rule && (isAlways(a) || a === FOREVER)) {
-        this.rules.push(q.rule);
-        if (a === FOREVER) await this.saveRule(q.rule);
+        if (a !== FOREVER || !(await this.saveRule(q.rule))) this.rules.push(q.rule);
         return true;
       } else if (isAlways(a)) {
         if (!q.remember) continue; // not offered here
@@ -127,12 +139,17 @@ export class Approvals {
       else return tr`Der Benutzer hat abgelehnt und schreibt: ${answer.trim()}`;
     }
   }
-  private async saveRule(rule: string) {
+  /** Allow it from now on, also after a restart. Returns false if that could not be saved. */
+  private async saveRule(rule: string): Promise<boolean> {
     try {
       await allowForever(rule);
+      const { allow, deny } = this.opts.rules ?? { allow: [], deny: DEFAULT_DENY };
+      this.opts.rules = { allow: [...allow, rule], deny };
       out(c.gray(tr`    ✓ Gemerkt in ~/.kodo/config.json: ${rule}\n`));
+      return true;
     } catch (e) {
       out(c.yellow(tr`    ⚠ Gilt nur für diese Sitzung, Speichern ging nicht: ${(e as Error).message}\n`));
+      return false;
     }
   }
 }

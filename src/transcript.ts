@@ -1,8 +1,9 @@
 /** The conversation as shown on screen: styled lines and blocks, laid out when drawn. */
 import type { Section, Sink } from "./ui.ts";
 import { blockText, renderBlock, type Block, type ResultView } from "./blocks.ts";
+import { onlyColors } from "./safety.ts";
 import { expandTabs, padTo, stripAnsi, updateSgr, wrapAnsi } from "./text.ts";
-import { theme } from "./ui.ts";
+import { addFlow, theme } from "./ui.ts";
 import { cut, indexAt, trimBlank, type Spot } from "./select.ts";
 
 const MARK = "\u0001";
@@ -31,18 +32,9 @@ export class Transcript implements Sink {
     return this.lines.length === 1 && this.lines[0] === "";
   }
 
-  /** Add text at the end. Only colors survive: other control codes could move the cursor or hide text. */
+  /** Add text at the end. */
   write(s: string) {
-    // only colors are meaningful here; drop titles, links, cursor movement and other control characters
-    s = expandTabs(
-      s
-        .replace(/\r\n/g, "\n")
-        .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, "")
-        .replace(/\x1b\[[0-9;?]*[A-Za-ln-z]/g, "")
-        .replace(/\x1b(?!\[[0-9;]*m)/g, "")
-        .replace(/[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f]/g, ""),
-    );
-    s.split("\n").forEach((part, i) => {
+    expandTabs(onlyColors(s)).split("\n").forEach((part, i) => {
       if (i > 0) this.push(this.sgr);
       this.lines[this.lines.length - 1] += part;
       this.sgr = updateSgr(this.sgr, part);
@@ -95,10 +87,16 @@ export class Transcript implements Sink {
     if (!this.currentEmpty) this.write("\n");
     this.sgr = "";
     const last = this.lastUsed();
+    const above = this.blockAt(last);
+    if (b.type === "flow" && above?.type === "flow" && above.head === b.head) {
+      // requests with nothing to show in between share a line
+      Object.assign(above, addFlow(above, b));
+      return this.update(above);
+    }
     if (b.type === "tool" || b.type === "flow") {
       this.running = null; // a call that never got a result, e.g. after an abort
-      // consecutive tool calls stay together, everything else gets one empty line
-      const together = b.type === "tool" && ["tool", "output"].includes(this.blockAt(last)?.type ?? "");
+      // a request and the tool calls it led to stay together, everything else gets one empty line
+      const together = b.type === "tool" && ["tool", "output", "flow"].includes(above?.type ?? "");
       const gap = last < 0 || together ? 0 : 1;
       this.lines.splice(last + 1);
       this.kinds.splice(last + 1);

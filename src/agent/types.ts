@@ -39,6 +39,8 @@ export interface Prepared {
 export interface Task {
   title: string;
   status: "pending" | "in_progress" | "done";
+  /** part of the work it belongs to, named by the model, e.g. "Umsetzung" */
+  phase?: string;
 }
 
 export interface ImageInput {

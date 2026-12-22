@@ -5,6 +5,7 @@
  * anywhere else.
  */
 import { language, tr } from "./i18n.ts";
+import { cleanLine } from "./safety.ts";
 import type { MessageParam } from "./session.ts";
 
 export interface FlowItem {
@@ -98,7 +99,7 @@ export function describeFlow(args: {
       else if (b.type === "tool_result") {
         const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
         const call = calls.get(b.tool_use_id!);
-        const short = call?.name === "read_file" ? baseName(String(call.input.path)) : undefined;
+        const short = call?.name === "read_file" ? baseName(String(call.input.path)) : call?.name === "tasks" ? tr`Aufgabenliste` : undefined;
         items.push({ label: toolResultLabel(call) + (b.is_error ? tr` (Fehler)` : ""), bytes: bytes(content), short });
       }
     }
@@ -113,7 +114,8 @@ export function describeFlow(args: {
     target: args.target,
     endpoint: args.endpoint,
     model: args.model,
-    items,
+    // paths and commands in it come from the model
+    items: items.map((i) => ({ ...i, label: cleanLine(i.label), short: cleanLine(i.short ?? i.label) })),
     totalBytes: bytes(args.system) + bytes(JSON.stringify(args.messages)),
   };
   return { record, parts };
@@ -185,7 +187,9 @@ function toolResultLabel(call: { name: string; input: Record<string, unknown> } 
       return tr`Ordnerliste ${s(i.path ?? ".")}`;
     case "write_file":
     case "edit_file":
-      return tr`Rückmeldung ${call.name} ${s(i.path)}`;
+      return tr`Rückmeldung zu ${s(i.path)}`;
+    case "tasks":
+      return tr`Bestätigung der Aufgabenliste`;
     default:
       return tr`Ergebnis ${call.name}`;
   }

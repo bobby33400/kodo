@@ -5,9 +5,9 @@
  */
 import { tr } from "./i18n.ts";
 import { fmtBytes, purposeText, shortEndpoint, type FlowRecord } from "./dataflow.ts";
-import { clean } from "./safety.ts";
+import { clean, cleanLine, onlyColors } from "./safety.ts";
 import { paint } from "./theme.ts";
-import { renderBlock, viewResult, type Block, type ResultView } from "./blocks.ts";
+import { renderBlock, viewResult, type Block, type FlowView, type ResultView } from "./blocks.ts";
 
 const tty = process.stdout.isTTY && !process.env.NO_COLOR;
 const wrap = (open: string, close = "0") => (s: string) => (tty ? `\x1b[${open}m${s}\x1b[${close}m` : s);
@@ -27,8 +27,9 @@ export const theme = {
   green: 114,
   red: 203,
   text: 252,
-  muted: 245,
-  faint: 240,
+  muted: 246,
+  faint: 243,
+  line: 240,
   panel: 235,
   panelHi: 237,
   diffAdd: 22,
@@ -98,7 +99,10 @@ export function getSink(): Sink {
   return sink;
 }
 
-export const out = (s: string) => sink.write(s);
+/** Print text. Of all control codes only colors get through. */
+export const out = (s: string) => sink.write(onlyColors(s));
+/** Unfiltered, for the Markdown renderer only: in the line-by-line view it goes back and rewrites its own lines. */
+export const outRaw = (s: string) => sink.write(s);
 /** Empty the screen. Returns true if the full-screen view did it. */
 export function clearScreen(): boolean {
   if (sink.clear) return sink.clear(), true;
@@ -106,7 +110,7 @@ export function clearScreen(): boolean {
   return false;
 }
 export const section = (kind: Section) => sink.section?.(kind);
-export const activity = (text: string) => sink.activity?.(text);
+export const activity = (text: string) => sink.activity?.(cleanLine(text));
 /** true when a status bar shows activity (then progress lines are not printed) */
 export const hasActivityBar = () => !!sink.activity;
 
@@ -149,9 +153,21 @@ const TOOL_LABELS: Record<string, string> = {
   list_dir: "List",
   skill: "Skill",
   agent: "Agent",
+  changes: "Changes",
+  tasks: "Tasks",
+  present_plan: "Plan",
+  ask_user: "Question",
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
+
+/** What the status bar says while the model is writing a tool call. */
+export function preparing(name: string): string {
+  if (name === "tasks") return tr`schreibt die Aufgabenliste`;
+  if (name === "present_plan") return tr`schreibt den Plan`;
+  if (name === "ask_user") return tr`formuliert eine Frage`;
+  return tr`bereitet ${toolLabel(name)} vor`;
+}
 
 export function toolLine(name: string, summary: string) {
   const text = clean(summary);
@@ -170,7 +186,15 @@ export function toolResultLine(result: string, isError: boolean, tool = "") {
   out(renderBlock({ type: "output", result: view }, process.stdout.columns || 100, false).join("\n") + "\n");
 }
 
-const flowItems = (r: FlowRecord) => r.items.map((i) => ({ label: clean(i.label), short: clean(i.short ?? i.label), size: fmtBytes(i.bytes) }));
+const flowView = (r: FlowRecord, head: string): FlowView => ({
+  head,
+  requests: 1,
+  bytes: r.totalBytes,
+  items: r.items.map((i) => ({ label: i.label, short: i.short ?? i.label, size: fmtBytes(i.bytes) })),
+});
+
+/** Several requests on one line; what went out last is the most interesting. */
+export const addFlow = (a: FlowView, b: FlowView): FlowView => ({ head: a.head, requests: a.requests + b.requests, bytes: a.bytes + b.bytes, items: [...b.items, ...a.items] });
 
 /** Lines of a running command that are visible at once. */
 const LIVE_LINES = 5;
@@ -202,16 +226,11 @@ export function agentLine(summary: string): { flow(r: FlowRecord): void; now(tex
   const b: Extract<Block, { type: "tool" }> = { type: "tool", label: toolLabel("agent"), text };
   section("tool");
   sink.block(b);
-  let requests = 0;
-  let total = 0;
-  const items: ReturnType<typeof flowItems> = [];
   const changed = () => sink.update!(b);
   return {
     flow(r) {
-      requests++;
-      total += r.totalBytes;
-      items.unshift(...flowItems(r)); // the latest is the most interesting
-      b.flow = { head: `${r.target} · ${shortEndpoint(r.endpoint)} · ${requests === 1 ? tr`1 Anfrage` : tr`${requests} Anfragen`}`, items, total: fmtBytes(total) };
+      const view = flowView(r, `${r.target} · ${shortEndpoint(r.endpoint)}`);
+      b.flow = b.flow ? addFlow(b.flow, view) : view;
       changed();
     },
     now(t) {
@@ -233,7 +252,7 @@ export function flowLine(r: FlowRecord) {
   if (sink.block) {
     section("plain");
     const what = r.purpose === "Antwort" ? "" : `${purposeText(r)} · `;
-    return sink.block({ type: "flow", head: `${what}${r.target} · ${shortEndpoint(r.endpoint)}`, items: flowItems(r), total: fmtBytes(r.totalBytes) });
+    return sink.block({ type: "flow", ...flowView(r, `${what}${r.target} · ${shortEndpoint(r.endpoint)}`) });
   }
   const shown = r.items.slice(0, 3).map((i) => `${i.label} (${fmtBytes(i.bytes)})`);
   if (r.items.length > 3) shown.push(tr`+${r.items.length - 3} weitere`);
@@ -241,6 +260,6 @@ export function flowLine(r: FlowRecord) {
   section("plain");
   out(
     `\n${c.faint("↗")} ${c.gray(`${what}${r.target} · ${shortEndpoint(r.endpoint)} · ${r.model}`)}` +
-      `${c.faint(tr`   neu: `)}${c.gray(clean(shown.join(", ")) || "–")}${c.faint(tr`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
+      `${c.faint(tr`   neu: `)}${c.gray(shown.join(", ") || "–")}${c.faint(tr`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
   );
 }

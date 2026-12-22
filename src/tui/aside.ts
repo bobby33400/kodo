@@ -38,7 +38,7 @@ export class SideQuestion {
     try {
       await app.aside(this.question, this.stop.signal, {
         flow: (r) => (this.flow = `↗ ${clean(r.target)} · ${shortEndpoint(r.endpoint)} · ${fmtBytes(r.totalBytes)}`),
-        text: (delta) => markdown.push(clean(delta)),
+        text: (delta) => markdown.push(delta),
       });
       markdown.flush();
     } catch (e) {

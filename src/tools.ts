@@ -3,13 +3,14 @@
  * schema that checks the input, and the code that runs. Whether a call is
  * allowed is decided elsewhere: agent/run-tools.ts and agent/approvals.ts.
  */
-import { tr } from "./i18n.ts";
+import { count, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { resolveInside, isSensitiveFile, relPath } from "./safety.ts";
 import { runCommand, execText } from "./exec.ts";
+import { lineCount } from "./text.ts";
 import { gitFiles, isGitRepo, uncommitted } from "./git.ts";
 import { skillFile, skillText, type Skill } from "./skills.ts";
 
@@ -102,7 +103,7 @@ const writeFile = tool({
       required: ["path", "content"],
     },
   },
-  describe: (i) => tr`${i.path} (${i.content.split("\n").length} Zeilen)`,
+  describe: (i) => `${i.path} (${count(lineCount(i.content), tr`Zeile`, tr`Zeilen`)})`,
   async run(i, ctx) {
     return applyChange(await planChange("write_file", i, ctx.root));
   },
@@ -174,13 +175,13 @@ export async function planChange(
   if (!before) throw new Error(tr`Datei nicht gefunden: ${path}`);
   const text = before.toString("utf8");
   if (!Buffer.from(text, "utf8").equals(before)) throw new Error(tr`Datei ist keine UTF-8-Textdatei und kann nicht bearbeitet werden`);
-  const count = text.split(i.old_string!).length - 1;
-  if (count === 0) throw new Error(tr`old_string wurde in der Datei nicht gefunden`);
-  if (count > 1 && !i.replace_all) {
-    throw new Error(tr`old_string kommt ${count}× vor – mehr Kontext angeben oder replace_all setzen`);
+  const found = text.split(i.old_string!).length - 1;
+  if (found === 0) throw new Error(tr`old_string wurde in der Datei nicht gefunden`);
+  if (found > 1 && !i.replace_all) {
+    throw new Error(tr`old_string kommt ${found}× vor – mehr Kontext angeben oder replace_all setzen`);
   }
   const next = i.replace_all ? text.split(i.old_string!).join(i.new_string!) : text.replace(i.old_string!, () => i.new_string!);
-  return { path, abs, before, after: Buffer.from(next, "utf8"), result: tr`Bearbeitet: ${path} (${i.replace_all ? count : 1} Ersetzung(en))` };
+  return { path, abs, before, after: Buffer.from(next, "utf8"), result: tr`Bearbeitet: ${path} (${count(found, tr`Ersetzung`, tr`Ersetzungen`)})` };
 }
 
 /** Write exactly what was planned – unless the file changed in the meantime. */
@@ -370,7 +371,7 @@ const grep = tool({
       }
       if (ctx.signal.aborted) break;
     }
-    const note = secret ? tr`\n[${secret} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]` : "";
+    const note = secret ? tr`\n[${count(secret, tr`geschützte Datei`, tr`geschützte Dateien`)} mit möglichen Geheimnissen nicht durchsucht]` : "";
     return (hits.length ? truncate(hits.join("\n")) : tr`Keine Treffer`) + note;
   },
 });
@@ -429,18 +430,36 @@ const byAgent = async (): Promise<string> => {
   throw new Error("handled by the agent");
 };
 
+/** Text of at most `max` characters. Longer ones are cut: a long title is no reason to refuse the call. */
+const shortText = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max));
+const step = {
+  title: shortText(200),
+  phase: z.string().nullish().transform((s) => s?.trim().slice(0, 40) || undefined),
+};
+const STEP_SPEC = {
+  title: { type: "string", description: "Short, starts with a verb" },
+  phase: { type: "string", description: "Part of the work it belongs to, in the user's language: usually planning, implementation, verification" },
+};
+
 const presentPlan = tool({
   name: "present_plan",
   mutating: false,
-  schema: z.object({ plan: z.string().min(1) }),
+  schema: z.object({ plan: z.string().min(1), steps: z.array(z.object(step)).max(40).nullish() }),
   spec: {
     name: "present_plan",
     description: "Plan mode only: show the finished plan to the user and ask whether to carry it out. Use it once your research is done, not for answers to questions.",
     eager_input_streaming: true,
     input_schema: {
       type: "object",
-      properties: { plan: { type: "string", description: "The plan in Markdown: goal, steps with the files involved, how it will be verified" } },
-      required: ["plan"],
+      properties: {
+        plan: { type: "string", description: "The plan in Markdown: goal, steps with the files involved, how it will be verified" },
+        steps: {
+          type: "array",
+          description: "The steps of the plan in order. They become the user's task list as soon as the plan is approved.",
+          items: { type: "object", properties: STEP_SPEC, required: ["title", "phase"] },
+        },
+      },
+      required: ["plan", "steps"],
     },
   },
   describe: () => "",
@@ -468,14 +487,21 @@ const askUserTool = tool({
   run: byAgent,
 });
 
+/** Models that were trained with other tools use other words for the same status. */
+const STATUS_WORDS: Record<string, string> = {
+  completed: "done", complete: "done", finished: "done", "in-progress": "in_progress", active: "in_progress", todo: "pending", open: "pending", not_started: "pending",
+};
+const taskStatus = z.preprocess((s) => (typeof s === "string" ? (STATUS_WORDS[s.toLowerCase()] ?? s.toLowerCase()) : s), z.enum(["pending", "in_progress", "done"]));
+const withoutCancelled = (list: unknown) => (Array.isArray(list) ? list.filter((t) => !/^cancell?ed$/i.test(String(t?.status))) : list);
+
 const taskList = tool({
   name: "tasks",
   mutating: false,
-  schema: z.object({ tasks: z.array(z.object({ title: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "done"]) })).max(20) }),
+  schema: z.object({ tasks: z.preprocess(withoutCancelled, z.array(z.object({ ...step, status: taskStatus })).max(40)) }),
   spec: {
     name: "tasks",
     description:
-      "Show the user a task list for work with three or more steps. Send the whole list each time: when you start, and whenever a step is finished or the plan changes. Keep exactly one task in_progress. Skip it for small jobs.",
+      "Show the user your task list, grouped by phase. It stands next to the conversation, and the user follows your progress there. Call it at the start of every job that takes more than two steps or changes more than one place, and again when a step is finished or the plan changes. Always send the whole list, together with your other tool calls in the same turn, so it costs no extra time. Keep exactly one task in_progress while you work, and mark a task done only when it really is. You need not call it again just to finish: the last task is checked off when you give your final answer. If you stop before something is finished, set it back to pending first. Skip it for questions and single small edits.",
     input_schema: {
       type: "object",
       properties: {
@@ -483,8 +509,8 @@ const taskList = tool({
           type: "array",
           items: {
             type: "object",
-            properties: { title: { type: "string", description: "Short, starts with a verb" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
-            required: ["title", "status"],
+            properties: { ...STEP_SPEC, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
+            required: ["title", "phase", "status"],
           },
         },
       },

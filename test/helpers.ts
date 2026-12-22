@@ -7,6 +7,9 @@ import { Agent, type AgentOptions } from "../src/agent.ts";
 import { newSession } from "../src/session.ts";
 import { setSink } from "../src/ui.ts";
 
+/** Empty settings folder, so the user's own settings neither matter nor change. */
+process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-home-"));
+
 export let screen = "";
 export const resetScreen = () => (screen = "");
 setSink({ write: (s) => void (screen += s.replace(/\x1b\[[0-9;]*m/g, "")) });

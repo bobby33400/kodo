@@ -2,7 +2,8 @@
  * Parts of the conversation that are laid out when drawn: tables, tool calls
  * and data-flow lines. They adapt to the window and can be expanded.
  */
-import { tr } from "./i18n.ts";
+import { count, tr } from "./i18n.ts";
+import { fmtBytes } from "./dataflow.ts";
 import { displayWidth, expandTabs, padTo, stripAnsi, truncate, truncatePath, wrapAnsi } from "./text.ts";
 import { renderInline } from "./markdown.ts";
 import { clean } from "./safety.ts";
@@ -18,13 +19,20 @@ export interface ResultView {
   from: "start" | "end";
 }
 
+/** One or more requests to the same destination, and what was new in them. */
+export interface FlowView {
+  /** e.g. "Firmen-KI · ki.example.com/v1" */
+  head: string;
+  requests: number;
+  bytes: number;
+  items: { label: string; short: string; size: string }[];
+}
+
 export type Block =
   | { type: "table"; lines: string[] }
-  | { type: "tool"; label: string; text: string; result?: ResultView; open?: boolean; /** requests a sub-agent sent */ flow?: Omit<Extract<Block, { type: "flow" }>, "type">; /** what it is doing */ now?: string }
+  | { type: "tool"; label: string; text: string; result?: ResultView; open?: boolean; /** requests a sub-agent sent */ flow?: FlowView; /** what it is doing */ now?: string }
   | { type: "output"; result: ResultView; open?: boolean }
-  | { type: "flow"; head: string; items: { label: string; short: string; size: string }[]; total: string; open?: boolean };
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  | ({ type: "flow"; open?: boolean } & FlowView);
 
 /** Condense a tool result to one line plus the few lines worth seeing at once. */
 export function viewResult(tool: string, result: string, error: boolean): ResultView {
@@ -34,40 +42,41 @@ export function viewResult(tool: string, result: string, error: boolean): Result
   const v = (summary: string, peek = 0, body = lines): ResultView => ({ error, summary, lines: body, peek, from: "end" });
   switch (tool) {
     case "agent":
-      return { ...v(tr`Bericht: ${plural(lines.length, tr`Zeile`, tr`Zeilen`)}`, 3), from: "start" };
+      return { ...v(tr`Bericht: ${count(lines.length, tr`Zeile`, tr`Zeilen`)}`, 3), from: "start" };
     case "skill":
-      return v(plural(lines.length, tr`Zeile`, tr`Zeilen`));
+      return v(count(lines.length, tr`Zeile`, tr`Zeilen`));
     case "read_file":
-      return v(plural(raw.split("\n").filter((l) => /^ *\d+\t/.test(l)).length, tr`Zeile`, tr`Zeilen`));
+      return v(count(raw.split("\n").filter((l) => /^ *\d+\t/.test(l)).length, tr`Zeile`, tr`Zeilen`));
     case "grep":
     case "glob": {
       const hits = lines.filter((l) => l && !l.startsWith("["));
-      return v(hits[0] === tr`Keine Treffer` ? tr`keine Treffer` : plural(hits.length, tr`Treffer`, tr`Treffer`));
+      return v(hits[0] === tr`Keine Treffer` ? tr`keine Treffer` : hits.length === 1 ? tr`1 Treffer` : tr`${hits.length} Treffer`);
     }
     case "list_dir":
-      return v(lines[0] === tr`(leer)` ? tr`leer` : plural(lines.length, tr`Eintrag`, tr`Einträge`));
+      return v(lines[0] === tr`(leer)` ? tr`leer` : count(lines.length, tr`Eintrag`, tr`Einträge`));
     case "bash": {
       const status = lines.at(-1)!.match(/^\[(.+?)\]/)?.[1] ?? "";
       const body = status ? lines.slice(0, -1) : lines;
       const ok = status === "exit 0";
-      const count = body.length ? plural(body.length, tr`Zeile`, tr`Zeilen`) : tr`keine Ausgabe`;
-      return v(ok ? count : status, ok ? 3 : 6, body);
+      const size = body.length ? count(body.length, tr`Zeile`, tr`Zeilen`) : tr`keine Ausgabe`;
+      return v(ok ? size : status, ok ? 3 : 6, body);
     }
     default:
       return v(lines[0]!, 0, lines.slice(1));
   }
 }
 
-function resultRows(r: ResultView, width: number, open: boolean): string[] {
+/** Lines of a result; the first one gets the "⎿", unless something above has it already. */
+function resultRows(r: ResultView, width: number, open: boolean, first = true): string[] {
   const color = r.error ? c.red : c.gray;
   const shown = open ? r.lines.slice(0, 2000) : r.from === "end" ? r.lines.slice(Math.max(0, r.lines.length - r.peek)) : r.lines.slice(0, r.peek);
   const rows = shown.flatMap((l, i) => {
-    const gutter = i === 0 ? (r.error ? c.red("  ✗ ") : c.faint("  ⎿ ")) : "    ";
+    const gutter = i === 0 && first ? (r.error ? c.red("  ✗ ") : c.faint("  ⎿ ")) : "    ";
     return open || r.error ? wrapAnsi(gutter + color(l), width) : [truncate(gutter + color(l), width)];
   });
   const hidden = r.lines.length - shown.length;
   // reading and searching stay a single line; hidden output of commands is announced
-  if (hidden > 0 && (open || r.peek)) rows.push(c.faint(`    … ${plural(hidden, tr`weitere Zeile`, tr`weitere Zeilen`)}${open ? "" : " · ⌃O"}`));
+  if (hidden > 0 && (open || r.peek)) rows.push(c.faint(`    … ${count(hidden, tr`weitere Zeile`, tr`weitere Zeilen`)}${open ? "" : " · ⌃O"}`));
   return rows;
 }
 
@@ -95,33 +104,41 @@ export function renderBlock(b: Block, width: number, expanded: boolean): string[
       const r = b.result;
       if (!r.summary) return resultRows(r, width, open);
       const rows = [truncate(c.faint("  ⎿ ") + (isBad(r) ? c.red(r.summary) : c.gray(r.summary)), width)];
-      return [...rows, ...resultRows(r, width, open)];
+      return [...rows, ...resultRows(r, width, open, false)];
     }
     case "flow": {
-      const head = `${c.faint("↗")} ${c.gray(b.head)}`;
+      const total = fmtBytes(b.bytes);
+      const head = `${c.faint("↗")} ${c.gray(b.requests > 1 ? `${b.head} · ${tr`${b.requests} Anfragen`}` : b.head)}`;
       if (open) {
         return [
-          ...wrapAnsi(head + c.faint(tr` · gesamt ${b.total}`), width),
+          ...wrapAnsi(head + c.faint(tr` · gesamt ${total}`), width),
           ...b.items.flatMap((i) => wrapAnsi(`    ${c.gray(i.label)} ${c.faint(i.size)}`, width)),
         ];
       }
       // as many names as fit, the rest as a number
-      const tail = c.faint(` · ${b.total}`);
+      const tail = c.faint(` · ${total}`);
       const room = width - displayWidth(head) - displayWidth(tail) - 3;
       let names = "";
-      let n = 0;
-      for (const i of b.items) {
-        const next = names + (names ? ", " : "") + i.short;
-        const more = b.items.length - n - 1;
-        if (displayWidth(next) + (more ? 5 : 0) > room) break;
+      let left = b.items.length;
+      for (const [name, times] of timesByName(b.items)) {
+        const next = `${names}${names ? ", " : ""}${name}${times > 1 ? ` ×${times}` : ""}`;
+        if (displayWidth(next) + (left > times ? 5 : 0) > room) break;
         names = next;
-        n++;
+        left -= times;
       }
-      const left = b.items.length - n;
       if (left) names += names ? ` +${left}` : tr`${left} neu`;
-      return [truncate(head + (names ? c.faint(" · ") + c.gray(names) : "") + tail, width)];
+      if (room < -3) return [truncate(head, width)]; // very narrow: where it goes matters most
+      const fits = names && displayWidth(names) <= room;
+      return [truncate(head + (fits ? c.faint(" · ") + c.gray(names) : "") + tail, width)];
     }
   }
+}
+
+/** How often each name appears, in the order of the first time. */
+function timesByName(items: FlowView["items"]): Map<string, number> {
+  const times = new Map<string, number>();
+  for (const { short } of items) times.set(short, (times.get(short) ?? 0) + 1);
+  return times;
 }
 
 /** Everything in a block as plain text, for searching. */

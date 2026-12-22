@@ -89,3 +89,29 @@ export function clean(s: string): string {
     .replace(/\x1b/g, "␛")
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "�");
 }
+
+/** The same for names, titles and labels, which have to stay on one line. */
+export const cleanLine = (s: string) => clean(s).replace(/\s*\n\s*|\t/g, " ");
+
+/** The colors and styles kodo uses: bold, italic … and the 256-color palette. "Hidden" (8) is not one of them. */
+const STYLE = "(?:[0-479]|2[2-479]|[34]9|[34]8;5;\\d{1,3})";
+const AFTER_ESC = `\\[(?:${STYLE}(?:;${STYLE})*)?m`;
+const isOwnCode = new RegExp(`^\\x1b${AFTER_ESC}$`);
+const OTHER_CODES = `[\\x00-\\x08\\x0b-\\x1a\\x1c-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]|\\x1b(?!${AFTER_ESC})`;
+const hasOtherCode = new RegExp(OTHER_CODES);
+const otherCodes = new RegExp(OTHER_CODES, "g");
+
+/**
+ * Last filter before the terminal: of all control codes only kodo's own colors
+ * pass. Texts from outside should have gone through clean() before; if that is
+ * forgotten somewhere, they still cannot move the cursor, hide something, or
+ * change the clipboard or the window title.
+ */
+export function onlyColors(s: string): string {
+  if (!hasOtherCode.test(s)) return s;
+  return s
+    .replace(/\r\n/g, "\n")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, "") // window title, clipboard, links
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, (code) => (isOwnCode.test(code) ? code : "")) // moving the cursor, erasing, hiding
+    .replace(otherCodes, "");
+}

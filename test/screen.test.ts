@@ -7,6 +7,7 @@ import { displayWidth, stripAnsi } from "../src/text.ts";
 import { getSink, setSink, toolLine, toolResultLine } from "../src/ui.ts";
 import { agent, project } from "./helpers.ts";
 import { App } from "../src/app.ts";
+import { sidebarWidth } from "../src/tui/sidebar.ts";
 
 const root = await project();
 
@@ -32,6 +33,7 @@ function rowsOf(tui: any): string[] {
 function filled() {
   const tui = new Tui(new App(agent(root, []), root, {}), []) as any;
   tui.scheduleRender = () => {};
+  tui.focused = true; // no notifications on the real screen
   const before = getSink();
   setSink(tui.transcript);
   for (let i = 0; i < 12; i++) {
@@ -54,22 +56,31 @@ const states: Record<string, (tui: any) => void> = {
   waiting: (t) => t.queue.push("a", "b"),
   search: (t) => (t.startSearch(), t.setInput("Absatz")),
   tasks: (t) => (t.app.agent.tasks = [{ title: "Eine Aufgabe mit langem Titel, länger als das Fenster breit ist", status: "in_progress" }, { title: "Zwei", status: "pending" }]),
+  phases: (t) => (t.app.agent.tasks = Array.from({ length: 30 }, (_, i) => ({ title: `Aufgabe ${i} mit 日本語 und etwas mehr Text`, status: i < 12 ? "done" : i === 12 ? "in_progress" : "pending", phase: `Phase ${Math.floor(i / 7)}` }))),
+  progress: (t) => (t.app.agent.progress.exploring("a"), t.app.agent.progress.fileChanged("a"), t.app.agent.progress.commandStarted("npm test -- --lang=日本語日本語日本語")(true)),
+  asking: (t) => (t.app.agent.opts.autoApprove = false), // the others run without asking, which has its own badge
+  aside: (t) => (t.askAside("Nebenbei gefragt"), t.aside.answer.write("Antwort ".repeat(60))),
+  noted: (t) => (t.hint = "Ein Hinweis, der für schmale Fenster viel zu lang ist und gekürzt werden muss"),
 };
 
 test("the frame fits every window size, with the input box closed and complete", () => {
   for (const [name, prepare] of Object.entries(states)) {
     const tui = filled();
     prepare(tui);
-    for (const cols of [16, 20, 27, 33, 40, 59, 80, 119, 120, 121, 180]) {
+    for (const cols of [16, 20, 27, 33, 40, 59, 79, 80, 91, 92, 93, 100, 119, 120, 121, 180, 240]) {
       for (const rows of [6, 9, 12, 17, 18, 24, 50]) {
         draw(tui, cols, rows);
         const at = `${name} ${cols}x${rows}`;
         const all = rowsOf(tui);
         assert.equal(all.length, rows, at);
         for (const r of all) assert.ok(displayWidth(r) <= cols, `${at}: ${r}`);
-        const main = all.map((r) => (cols >= 120 ? r.slice(0, r.lastIndexOf("│", r.length - 30)) : r).trimEnd());
-        assert.equal(main.filter((r) => r.startsWith("╰─") && r.endsWith("╯")).length, 1, `${at}\n${all.join("\n")}`);
-        if (rows >= 12) assert.equal(main.filter((r) => r.startsWith("╭─") && r.endsWith("╮")).length, 1, `${at}\n${all.join("\n")}`);
+        // the sidebar is there in every row or in none, and always equally wide
+        const sides = new Set(tui.terminal.shown.map((r: string) => displayWidth(stripAnsi(r.split("\0")[1]!))));
+        const job = /tasks|phases|progress/.test(name);
+        assert.deepEqual([...sides], [cols >= (job ? 92 : 120) ? sidebarWidth(cols) : 0], at);
+        const main = tui.terminal.shown.map((r: string) => stripAnsi(r.split("\0")[0]!).trimEnd());
+        assert.equal(main.filter((r: string) => r.startsWith("╰─") && r.endsWith("╯")).length, 1, `${at}\n${all.join("\n")}`);
+        if (rows >= 12) assert.equal(main.filter((r: string) => r.startsWith("╭─") && r.endsWith("╮")).length, 1, `${at}\n${all.join("\n")}`);
       }
     }
   }

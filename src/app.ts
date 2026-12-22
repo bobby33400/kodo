@@ -15,8 +15,8 @@ import { PolicyError } from "./policy.ts";
 import { runCommand, headTail } from "./exec.ts";
 import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
 import { FileIndex, expandMentions, loadImage } from "./files.ts";
+import { cleanLine } from "./safety.ts";
 import { fmtBytes, type FlowRecord } from "./dataflow.ts";
-import { clean } from "./safety.ts";
 import { loadSkills, originText, skillText, type Skill } from "./skills.ts";
 import type { SuggestionResult } from "./menu.ts";
 import { MarkdownStream } from "./markdown.ts";
@@ -60,6 +60,10 @@ export class App {
       runPrompt: (text, typed) => this.send(text, typed),
       skills: [],
       editInput: (text) => this.onEditInput(text),
+      sidebarChanged: () => {
+        this.onSidebar?.();
+        return !!this.onSidebar;
+      },
       runSkill: (skill, arg) => this.send(arg, true, skill),
       refreshCommands: () => this.refreshCommands(),
       busy: async (work) => {
@@ -111,6 +115,8 @@ export class App {
   pictures = new Map<string, string>();
   /** what the user typed for the message being sent */
   private raw: string | null = null;
+  /** the setting of the sidebar has changed (/sidebar); only the full-screen view has one */
+  onSidebar: (() => void) | null = null;
   /** put text into the input box (after /rewind) */
   onEditInput: (text: string) => void = (text) => out(`${text}\n`);
 
@@ -134,7 +140,7 @@ export class App {
       cmd = findCommand(name!, this.ctx.custom);
     }
     if (!cmd) {
-      out(c.red(tr`Unbekannter Befehl /${name} – tippe / für das Menü oder /help.\n`));
+      out(c.red(tr`Unbekannter Befehl /${cleanLine(name)} – tippe / für das Menü oder /help.\n`));
       return;
     }
     try {
@@ -168,10 +174,10 @@ export class App {
       message = `${instructions}\n\n${expanded.text || tr`Führe diesen Skill jetzt aus.`}`;
       out(c.gray(`◇ Skill ${skill.name} (${originText(skill)}) · ${fmtBytes(Buffer.byteLength(instructions))}\n`));
     }
-    if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
-    if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
+    if (expanded.attached.length) out(c.gray(`📎 ${cleanLine(expanded.attached.join(", "))}\n`));
+    if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${cleanLine(expanded.missing.join(", "))}\n`));
     if (expanded.secret.length) {
-      const names = expanded.secret.join(", ");
+      const names = cleanLine(expanded.secret.join(", "));
       out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${this.agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
     }
     return { typed: text, text: message, images };
@@ -202,9 +208,9 @@ export class App {
   /** The same in the line-by-line view, where nothing else can run meanwhile. */
   private async asideInline(question: string) {
     const signal = this.begin();
-    const md = new MarkdownStream(out);
+    const md = new MarkdownStream();
     try {
-      await this.aside(question, signal, { flow: flowLine, text: (d) => md.push(clean(d)) });
+      await this.aside(question, signal, { flow: flowLine, text: (d) => md.push(d) });
     } catch (e) {
       if (!signal.aborted) throw e;
     } finally {
@@ -294,14 +300,14 @@ export class App {
         } else out(c.magenta("› ") + text.split("\n").join("\n  ") + "\n");
       } else if (m.role === "assistant") {
         for (const b of blocks) {
-          if (b.type === "tool_use") {
+          if (b.type === "tool_use" && b.name !== "tasks") {
             section("tool");
             out(`${c.cyan("▸")} ${c.bold(c.cyan(toolLabel(String(b.name))))}\n`);
           }
           if (b.type === "text" && b.text) {
             section("assistant");
             out("\n");
-            const md = new MarkdownStream(out);
+            const md = new MarkdownStream();
             md.push(String(b.text));
             md.flush();
             out("\n\n");

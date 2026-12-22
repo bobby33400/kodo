@@ -240,12 +240,7 @@ export class Mouse {
     const lines = text.split("\n").length;
     const ok = await toClipboard(text);
     this.copiedAt = Date.now();
-    const note = ok ? `${fg(theme.green)}${bold(`✓ ${lines > 1 ? tr`${lines} Zeilen kopiert` : tr`Kopiert`}`)}` : tr`Zwischenablage nicht verfügbar`;
-    this.ui.hint = note;
-    setTimeout(() => {
-      if (this.ui.hint === note) this.ui.hint = "";
-      this.ui.scheduleRender();
-    }, NOTE_MS).unref();
+    this.ui.note(ok ? `${fg(theme.green)}${bold(`✓ ${lines > 1 ? tr`${lines} Zeilen kopiert` : tr`Kopiert`}`)}` : tr`Zwischenablage nicht verfügbar`, NOTE_MS);
   }
 
   private selectedText(): string {

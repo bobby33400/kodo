@@ -1,7 +1,7 @@
 /** Small syntax highlighter for code blocks and diffs: comments, strings, numbers, keywords, calls, types. */
 
 const col = (n: number, s: string) => `\x1b[38;5;${n}m${s}\x1b[39m`;
-const COLORS = { comment: 245, string: 114, number: 215, keyword: 204, call: 75, type: 80, key: 75 };
+const COLORS = { comment: 246, string: 114, number: 215, keyword: 204, call: 75, type: 80, key: 75 };
 
 interface Lang {
   keywords: Set<string>;

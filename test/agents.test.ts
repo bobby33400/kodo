@@ -206,7 +206,7 @@ test("on screen each agent keeps its own lines, also after /clear", () => {
   one.flow(flow("a.ts"));
   two.now("Read b.ts");
   const rows = () => t.lines.flatMap((_, i) => t.rows(i, 80, 214)).map((r) => stripAnsi(r).trim()).filter(Boolean);
-  assert.deepEqual(rows(), ["▸ Agent  explore · eins", "↗ KI · h/v1 · 1 Anfrage · a.ts · 2,0 KB", "▸ Agent  review · zwei", "… Read b.ts"]);
+  assert.deepEqual(rows(), ["▸ Agent  explore · eins", "↗ KI · h/v1 · a.ts · 2,0 KB", "▸ Agent  review · zwei", "… Read b.ts"]);
   two.done("Fund\nmehr", false);
   one.flow(flow("c.ts"));
   assert.deepEqual(rows(), ["▸ Agent  explore · eins", "↗ KI · h/v1 · 2 Anfragen · c.ts, a.ts · 4,0 KB", "▸ Agent  review · zwei · Bericht: 2 Zeilen", "⎿ Fund", "mehr"]);

@@ -5,13 +5,14 @@
  * sees it streaming; once the line is complete it is erased and printed again
  * formatted (headings, lists, **bold**, `code`, code blocks, quotes, links).
  * Table rows are collected and re-drawn aligned once the table ends.
- * Without a TTY (pipes, NO_COLOR) text passes through unchanged.
+ * Without a TTY (pipes, NO_COLOR) the text is not formatted.
  */
 
 import { displayWidth } from "./text.ts";
 import { Highlighter } from "./highlight.ts";
 import { renderTable } from "./blocks.ts";
-import { getSink, type Sink } from "./ui.ts";
+import { clean } from "./safety.ts";
+import { getSink, outRaw, type Sink } from "./ui.ts";
 
 const ESC = "\x1b[";
 const style = {
@@ -19,7 +20,8 @@ const style = {
   italic: (s: string) => `${ESC}3m${s}${ESC}23m`,
   strike: (s: string) => `${ESC}9m${s}${ESC}29m`,
   underline: (s: string) => `${ESC}4m${s}${ESC}24m`,
-  gray: (s: string) => `${ESC}38;5;240m${s}${ESC}39m`,
+  gray: (s: string) => `${ESC}38;5;240m${s}${ESC}39m`, // frames and lines
+  muted: (s: string) => `${ESC}38;5;246m${s}${ESC}39m`,
   cyan: (s: string) => `${ESC}38;5;80m${s}${ESC}39m`, // inline code, bullets
   magenta: (s: string) => `${ESC}38;5;214m${s}${ESC}39m`, // headings (kodo amber)
 };
@@ -38,7 +40,7 @@ export function renderInline(text: string): string {
         .replace(/(^|[^_\w])_(?=\S)([^_]+?)(?<=\S)_(?!\w)/g, (_, pre, t) => pre + style.italic(t))
         .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, (_, t) => style.strike(t))
         .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
-          label === url ? style.underline(url) : `${style.underline(label)} ${style.gray(`(${url})`)}`,
+          label === url ? style.underline(url) : `${style.underline(label)} ${style.muted(`(${url})`)}`,
         );
     })
     .join("");
@@ -58,7 +60,7 @@ export class MarkdownStream {
   readonly enabled: boolean;
   private write: (s: string) => void;
 
-  constructor(write: (s: string) => void = (s) => process.stdout.write(s), enabled?: boolean, sinkNow: Sink = getSink()) {
+  constructor(write: (s: string) => void = outRaw, enabled?: boolean, sinkNow: Sink = getSink()) {
     this.write = write;
     this.logical = sinkNow.replaceTail ? sinkNow : null;
     this.enabled = enabled ?? (!!this.logical || (!!process.stdout.isTTY && !process.env.NO_COLOR));
@@ -68,9 +70,11 @@ export class MarkdownStream {
     return process.stdout.columns || 80;
   }
 
+  /** Add text as it arrives. Control characters in it are made visible. */
   push(delta: string) {
+    delta = clean(delta.replace(/\r/g, ""));
     if (!this.enabled) return this.write(delta);
-    const pieces = delta.replace(/\r/g, "").replace(/\t/g, "    ").split("\n");
+    const pieces = delta.replace(/\t/g, "    ").split("\n");
     pieces.forEach((piece, i) => {
       if (piece) {
         this.partial += piece;

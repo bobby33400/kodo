@@ -58,6 +58,10 @@ Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
 
 **Keys go through layers.** `tui/keys.ts` has a list of layers; the first one that uses a key takes it. If a key does something unexpected, look at the order.
 
+**The steps on the right have two sources.** One is the task list the model keeps (`agent/tasks.ts`), the other is what KODO has counted itself (`agent/progress.ts`), for models that keep no list. `currentSteps()` in `tui/steps.ts` chooses: the list as long as it belongs to the current message, otherwise the count.
+
+**The sidebar never loses its lower end.** `tui/sidebar.ts` builds all sections; if they do not fit, details are left out one after the other in the order of `CUTS`. The current step goes last.
+
 **Messages are replaced, never changed.** The conversation is kept in Anthropic's format, also for OpenAI servers. Messages and their parts are never modified in place: `/rewind` keeps old lists, and the data-flow log recognizes parts by identity.
 
 **Everything the user sees exists in two languages.** Texts are written in German as tr`…`; `en.ts` has the English version under the same key. A test fails if one is missing or unused. What the *model* reads is English.
@@ -73,7 +77,7 @@ Please keep these in mind for every change. Most of them are covered by tests.
 5. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
 6. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions or formatters.
 7. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
-8. **Text from files, commands and models goes through `clean()`** before it is shown, so it cannot control the terminal.
+8. **Nothing from outside controls the terminal.** Texts, names and commands from files or the model go through `clean()` or `cleanLine()`, which make control characters visible. As a safety net, `out()`, the `Transcript` and `Terminal.draw()` let only KODO's own color codes through (`onlyColors()` in `safety.ts`). `outRaw()` is for the Markdown renderer only.
 9. **A folder's own Git settings start no programs.** Filters and hooks in a `.git` that came with a ZIP file would run as soon as Git reads a file. Always call Git through `git()` in `git.ts`, which switches them off. `/commit` names hooks before it asks.
 10. **Nothing is stored by default:** no conversations, no input history, no telemetry.
 
@@ -84,6 +88,8 @@ Please keep these in mind for every change. Most of them are covered by tests.
 **A new tool:** define it with `tool({…})` in `tools.ts` and add it to `ALL_TOOLS`. If it changes something, set `mutating: true` and handle its approval in `ToolRunner.perform()`.
 
 **A new key:** add it to the fitting layer in `tui/keys.ts` and to `keys()` in `commands.ts`, which feeds `/help`.
+
+**A new section in the sidebar:** add it to `build()` in `tui/sidebar.ts` and decide with an entry in `CUTS` when it gives way.
 
 **A new text:** write it as tr`…` in German and add the English version to `en.ts`.
 
@@ -101,11 +107,12 @@ None of them contacts a real model. `test/helpers.ts` has a provider that plays 
 
 | File | What it covers |
 |---|---|
-| `safety.test.ts`, `git-safety.test.ts`, `policy-test.sh` | the security rules above |
+| `safety.test.ts`, `git-safety.test.ts`, `terminal-safety.test.ts`, `policy-test.sh` | the security rules above |
 | `features.test.ts`, `interaction.test.ts`, `small.test.ts` | commands and the agent's behavior |
 | `agents.test.ts`, `skills.test.ts` | sub-agents, skills |
 | `comfort.test.ts` | "always" rules, live output, parallel reading, `/doctor` |
 | `keys.test.ts`, `select.test.ts`, `screen.test.ts` | full screen: keys, mouse, every window size |
+| `steps.test.ts` | task list, progress, sidebar, `/yolo`, readable colors in every theme |
 | `ui.test.ts` | wrapping, tables, translations, help |
 
 ## Known limits

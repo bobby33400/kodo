@@ -3,7 +3,7 @@
  * when something is wrong. The output holds no key, so it can be shown to
  * whoever helps.
  */
-import { tr } from "./i18n.ts";
+import { count, tr } from "./i18n.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -46,8 +46,8 @@ export async function runDoctor(agent: Agent | null, config: KodoConfig, root: s
   }
   const failed = found.filter((x) => x.state === "bad").length;
   const notes = found.filter((x) => x.state === "warn").length;
-  if (failed) out(`\n${c.red(tr`${failed} Problem(e): So kann kodo nicht arbeiten.`)}\n`);
-  else out(`\n${c.green(notes ? tr`kodo ist einsatzbereit. ${notes} Hinweis(e) stehen oben.` : tr`Alles in Ordnung.`)}\n`);
+  if (failed) out(`\n${c.red(tr`${count(failed, tr`Problem`, tr`Probleme`)}: So kann kodo nicht arbeiten.`)}\n`);
+  else out(`\n${c.green(notes ? tr`kodo ist einsatzbereit. ${count(notes, tr`Hinweis steht`, tr`Hinweise stehen`)} oben.` : tr`Alles in Ordnung.`)}\n`);
   return !failed;
 }
 

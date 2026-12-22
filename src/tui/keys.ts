@@ -101,7 +101,7 @@ function control(ui: Tui, key: Key): boolean {
   return false;
 }
 
-/** Ctrl shortcuts for editor, picture, details, search and jumping between messages. */
+/** Ctrl shortcuts for editor, picture, details, sidebar, search and jumping between messages. */
 function shortcuts(ui: Tui, key: Key): boolean {
   ui.hint = "";
   if (!key.ctrl) return false;
@@ -113,6 +113,8 @@ function shortcuts(ui: Tui, key: Key): boolean {
     case "o":
       ui.transcript.expanded = !ui.transcript.expanded;
       return used(ui.scheduleRender());
+    case "b":
+      return used(ui.toggleSidebar());
     case "f":
       return used(ui.search ? ui.endSearch() : ui.startSearch());
     case "p":

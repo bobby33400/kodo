@@ -123,7 +123,7 @@ test("live output: grows in its place and is replaced by the result", async () =
     second("a\n");
     second("b\n");
     toolResultLine("a\nb\n[exit 1]", false, "bash");
-    assert.deepEqual(rows().slice(2), ["▸ Bash  x", "$ x", "⎿ exit 1", "⎿ a", "b"]);
+    assert.deepEqual(rows().slice(2), ["▸ Bash  x", "$ x", "⎿ exit 1", "a", "b"]);
     // aborted without a result: the next call starts fresh
     toolLine("bash", "y");
     liveOutput()("hängt");

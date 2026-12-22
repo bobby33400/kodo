@@ -12,7 +12,9 @@
  *   approvals.ts      asking the user first
  *   changes.ts        changed files, /undo and /redo
  *   formatting.ts     formatters after file changes
- *   dialog.ts         plans, questions, task list
+ *   dialog.ts         plans, questions
+ *   tasks.ts          the task list the model keeps for the user
+ *   progress.ts       what has been done, counted by kodo itself
  *   subagents.ts      sub-agents (subagent-loop.ts, subagent-files.ts)
  *   messages.ts       helpers for the list of messages
  *   usage.ts          tokens and cost
@@ -32,6 +34,8 @@ import { Requests, SILENT, UnavailableError } from "./agent/requests.ts";
 import { ToolRunner } from "./agent/run-tools.ts";
 import { AnswerView } from "./agent/stream.ts";
 import type { AgentOptions, ImageInput, Mode, Prepared, Task, Turn } from "./agent/types.ts";
+import { Progress } from "./agent/progress.ts";
+import { checkOff } from "./agent/tasks.ts";
 import { UsageMeter, fmtTokens } from "./agent/usage.ts";
 
 export * from "./agent/types.ts";
@@ -71,6 +75,10 @@ export class Agent {
   turns: Turn[] = [];
   /** task list of the model for the current job */
   tasks: Task[] = [];
+  /** the model has sent the list since the latest message, so it is about the current job */
+  tasksUpdated = false;
+  /** what kodo itself has counted for the current message */
+  readonly progress = new Progress();
   /** set by the full-screen view before a message: its position in the transcript */
   nextMark: number | undefined;
   /** next message the user wrote while the model was working, or null */
@@ -132,6 +140,7 @@ export class Agent {
     this.pending = [];
     this.turns = [];
     this.tasks = [];
+    this.progress.reset();
     this.meter.reset();
     this.approvals.forget();
     this.changes.forgetRedo();
@@ -211,6 +220,7 @@ export class Agent {
     this.pending = [...before.pending];
     this.turns.length = Math.max(0, this.turns.indexOf(turn));
     this.tasks = [];
+    this.progress.reset();
     this.changes.forgetRedo();
     return { restored: [...restored], conflicts };
   }
@@ -221,6 +231,7 @@ export class Agent {
   }
 
   undo(force = false): Promise<UndoResult> {
+    this.progress.reset(); // what it counted is no longer there
     return this.changes.undo(force);
   }
 
@@ -352,6 +363,8 @@ export class Agent {
   async run(text: string, signal: AbortSignal, extra: { typed?: string; images?: ImageInput[] } = {}): Promise<void> {
     this.beginTurn(extra.typed ?? text);
     if (this.tasks.every((t) => t.status === "done")) this.tasks = [];
+    this.tasksUpdated = false;
+    this.progress.reset();
     if (this.almostFull) await this.autoCompact(signal, tr`Kontext fast voll`);
     try {
       await this.work(text, extra.images ?? [], signal);
@@ -538,7 +551,11 @@ export class Agent {
   /** The model is done: run the checks. A failed one goes back to it, a few times at most. */
   private async check(work: Work): Promise<boolean> {
     const report = await this.tools.runChecks(work.signal);
-    if (!report || work.signal.aborted) return false;
+    if (work.signal.aborted) return false;
+    if (!report) {
+      if (!this.progress.checkFailed) this.tasks = checkOff(this.tasks);
+      return false;
+    }
     if (++work.checkRounds > MAX_CHECK_ROUNDS) {
       out(c.yellow(tr`\n⚠ Prüfung schlägt nach ${MAX_CHECK_ROUNDS} Korrekturversuchen weiter fehl.\n`));
       return false;

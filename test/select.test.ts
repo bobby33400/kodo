@@ -10,6 +10,7 @@ import { displayWidth, stripAnsi } from "../src/text.ts";
 import { cut, invert, tidy, wordAt } from "../src/select.ts";
 import { setSink, getSink, toolLine } from "../src/ui.ts";
 import { toClipboard } from "../src/external.ts";
+import { sidebarWidth } from "../src/tui/sidebar.ts";
 import { agent, project } from "./helpers.ts";
 
 const root = await project();
@@ -177,10 +178,11 @@ test("input box: marking copies what was typed, a click sets the cursor", async 
 
 test("start screen and sidebar can be copied as well, each on its own", async () => {
   const s = new Screen(140);
+  const side = 140 - sidebarWidth(140);
   const a = await s.find("Tipp:");
-  assert.match(await s.drag({ x: a.x, y: a.y }, { x: 105, y: a.y }), /^Tipp: \/init[^│]*$/);
+  assert.match(await s.drag({ x: a.x, y: a.y }, { x: side + 5, y: a.y }), /^Tipp: \/init[^│]*$/);
   s.write("answer", "links");
-  const text = await s.drag({ x: 107, y: 2 }, { x: 139, y: 4 });
+  const text = await s.drag({ x: side + 3, y: 2 }, { x: 139, y: 4 });
   assert.match(text, /SITZUNG/);
   assert.doesNotMatch(text, /│|links/);
 });

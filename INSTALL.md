@@ -138,7 +138,7 @@ Inhalt, mit euren Werten:
   "allowSessionStorage": false,
   "allowHistory": false,
   "denyCommands": ["git push *"],
-  "latestVersion": "0.9.0",
+  "latestVersion": "0.10.0",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```
@@ -181,6 +181,7 @@ Mit einem Test-Projekt in Git und dem echten Server:
 - [ ] „Lies die README und fasse sie zusammen“: KODO liest die Datei wirklich
 - [ ] „Lege eine Datei test.txt mit dem Text Hallo an“: Rückfrage erscheint, Datei entsteht, `/undo` entfernt sie
 - [ ] „Führe git status aus“: Rückfrage erscheint, Ausgabe stimmt
+- [ ] Ein Auftrag mit mehreren Schritten: Rechts erscheinen AUFGABEN nach Phasen. Steht dort FORTSCHRITT, führt euer Modell keine eigene Liste; KODO zählt dann selbst mit
 - [ ] Ein nicht freigegebenes Modell (`/model anderes-modell`) wird abgelehnt
 - [ ] `/datenfluss` zeigt nur euren Server
 - [ ] Bei Bedarf: ein Bild anhängen, `/agents on` ausprobieren (bis zu vier Anfragen gleichzeitig)
@@ -201,6 +202,7 @@ Als Erstes immer `kodo doctor` ausführen.
 | Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
 | Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |
 | Anzeige ist durcheinander | Strg+L zeichnet neu |
+| Seitenleiste mit den Schritten fehlt | Strg+B blendet sie ein. Das Fenster braucht mindestens 80 Spalten. |
 | Markierter Text landet nicht in der Zwischenablage | `/copy` nutzen, oder beim Markieren die Option-Taste (je nach Terminal Fn) halten und normal kopieren |
 
 Mehr zu allen Funktionen steht in der [README](README.md).

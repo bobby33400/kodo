@@ -116,7 +116,7 @@ test("highlighting never changes the text", () => {
   }
   const h = new Highlighter("ts");
   h.line("/* open");
-  assert.match(h.line("const"), /245m/); // still a comment
+  assert.match(h.line("const"), /246m/); // still a comment
 });
 
 test("themes map every color and paint their own background", () => {
@@ -203,7 +203,7 @@ test("no German text is left untranslated in the code", () => {
   const words = (t: string) => t.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? [];
   const english = new Set([...Object.values(en), ...(fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /tools|skills/.test(f)).map((f) => fs.readFileSync(`src/${f}`, "utf8").match(/description: "[^"]*"/g)?.join(" ") ?? "")].flatMap(words));
   const german = new Set([...Object.keys(en).flatMap(words), "bricht", "abbricht", "beenden", "öffnen"].filter((w) => !english.has(w)));
-  const allowed = /^(alles|You are|Zwischenfrage|\[Zwischenfrage|Antwort|Zusammenfassung|Commit-Nachricht|Deutsch|datenfluss|richtlinie|sprache|firma|Fasse die bisherige|Schreibe eine Commit|\[Zusammenfassung der|\[Automatische|\[Hinweis|nein|immer|--|\.cache)/;
+  const allowed = /^(alles|You are|Zwischenfrage|\[Zwischenfrage|Antwort|Zusammenfassung|Commit-Nachricht|Deutsch|datenfluss|richtlinie|sprache|seitenleiste|firma|Fasse die bisherige|Schreibe eine Commit|\[Zusammenfassung der|\[Automatische|\[Hinweis|nein|immer|--|\.cache)/;
   const left: string[] = [];
   for (const f of (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && f !== "en.ts" && f !== "highlight.ts")) {
     const src = ts.createSourceFile(f, fs.readFileSync(`src/${f}`, "utf8"), ts.ScriptTarget.Latest, true);
