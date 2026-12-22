@@ -190,6 +190,9 @@ test("/help: every command has one topic; overview, topic, command, unknown", as
   assert.match(await help("/clear"), /Auch: \/new/);
   assert.match(await help("alles"), /\/clear[\s\S]*Strg\+L/);
   assert.equal(await help("", "help-all"), await help("alles"));
+  // everything in one column, headings included
+  const starts = (await help("", "help-all")).split("\n").filter(Boolean).map((l) => (l.startsWith("  ") ? l.indexOf("\u00a0") + 1 : l.search(/ {2,}\S/) + l.match(/ {2,}(?=\S)/)![0].length));
+  assert.equal(new Set(starts).size, 1, starts.join());
   assert.match(await help("quatsch"), /Kein Thema/);
   // wrapped descriptions stay in their column
   assert.deepEqual(plain(wrapAnsi("  /a   \u00a0eins zwei drei", 16)), ["  /a   \u00a0eins", "        zwei", "        drei"]);

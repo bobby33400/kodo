@@ -359,7 +359,7 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "agents",
-    args: "[new <name>|on|off]",
+    args: "[new|on|off]",
     get description() {
       return tr`Sub-Agenten anzeigen oder anlegen (Helfer, die suchen und prüfen, aber nichts ändern)`;
     },
@@ -801,36 +801,44 @@ const keys = (): [string, string][] => [
 
 const usage = (cmd: Command) => `/${cmd.name}${cmd.args ? " " + cmd.args : ""}`;
 
+/** One very long name of an own command must not push everything to the right. */
+const columnWidth = (rows: [string, string][]) => Math.min(26, Math.max(...rows.map(([a]) => a.length)) + 2);
+
 /** Two columns; HANG tells the line wrapper where the second one starts. */
-function columns(rows: [string, string][]) {
-  const w = Math.max(...rows.map(([a]) => a.length)) + 2;
+function columns(rows: [string, string][], w = columnWidth(rows)) {
   for (const [a, b] of rows) out(`  ${c.cyan(a.padEnd(w))}${HANG}${b}\n`);
 }
 
 function printHelp(ctx: CommandContext, arg: string) {
   const list = topics();
   const members = (t: (typeof list)[number]) => [...t.commands.map((n) => findCommand(n)!), ...(t.commands.includes("skills") ? ctx.custom : [])];
-  const title = (t: (typeof list)[number]) => `\n${c.bold(t.name[0]!.toUpperCase() + t.name.slice(1))}  ${c.gray(t.about)}\n`;
-  const topic = (t: (typeof list)[number]) => {
-    out(title(t));
-    columns(t.commands.length ? members(t).map((cmd) => [usage(cmd), cmd.description]) : keys());
+  const rows = (t: (typeof list)[number]): [string, string][] => (t.commands.length ? members(t).map((cmd) => [usage(cmd), cmd.description]) : keys());
+  // the text next to a heading starts in the same column as the descriptions below
+  const title = (t: (typeof list)[number], w: number) => `\n${c.bold(c.yellow((t.name[0]!.toUpperCase() + t.name.slice(1)).padEnd(w)))}${c.gray(t.about)}\n`;
+  const show = (some: typeof list) => {
+    const w = columnWidth(some.flatMap(rows));
+    for (const t of some) {
+      out(title(t, w + 3));
+      columns(rows(t), w);
+    }
   };
   const q = arg.trim().toLowerCase();
 
   if (!q) {
+    const w = Math.max(...list.map((t) => t.name.length)) + 2;
     for (const t of list) {
-      out(title(t));
+      out(title(t, w));
       // the important keys only, so that everything fits on one screen
       const names = t.commands.length ? members(t).map((cmd) => `/${cmd.name}`) : [tr`@datei`, tr`!befehl`, tr`Tab Modus`, tr`Esc abbrechen`, tr`Esc Esc zurück`, tr`Strg+O Details`, tr`Strg+F suchen`];
       out(`  ${names.map((n) => c.cyan(n)).join(c.faint(" · "))}\n`);
     }
     return out(`\n${c.gray(tr`Mehr dazu: /help ${list[0]!.name} · /help btw · /help-all`)}\n`);
   }
-  if (q === tr`alles`) return list.forEach(topic);
+  if (q === tr`alles`) return show(list);
 
   // "/help /model" always means the command, "/help modell" the section
   const t = q.startsWith("/") ? undefined : list.find((x) => x.name === q);
-  if (t) return topic(t);
+  if (t) return show([t]);
   const cmd = findCommand(q.replace(/^\//, "").split(/\s/)[0]!, ctx.custom);
   if (!cmd) return void out(c.red(tr`Kein Thema und kein Befehl: ${clean(arg)}. Übersicht: /help\n`));
   out(`\n${c.bold(c.cyan(usage(cmd)))}\n  ${cmd.description}\n`);
