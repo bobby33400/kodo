@@ -1,6 +1,6 @@
 # kodo
 
-Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** (Standard: Opus 5.5) oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus).
+Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** (Standard: Opus 5.5) oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus). Als fertiges Paket läuft kodo ab Node 20.
 
 ## Oberfläche
 
@@ -16,7 +16,7 @@ Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Cla
 **Farbschemata:** `/theme auto|dark|light|ocean|forest|mono`. `auto` richtet sich nach dem Hintergrund des Terminals.
 **Sprache / Language:** `/language en` stellt die Oberfläche auf Englisch, `/language de` auf Deutsch. Auch: `KODO_LANG=en`.
 **Signal:** Liegt das Fenster im Hintergrund, meldet sich kodo mit einem Ton (und je nach Terminal einer Mitteilung), wenn es eine Freigabe braucht oder fertig ist. `/notify off` schaltet das ab.
-kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
+kodo merkt sich diese Einstellungen in `~/.kodo/ui.json`, ebenso `/format`, `/agents` und `/skills claude`.
 
 | Taste | Wirkung |
 |---|---|
@@ -35,6 +35,7 @@ kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
 | Strg+F | im Verlauf suchen, auch in zugeklappten Ausgaben (↑ ältere, ↓ neuere Treffer, Esc beendet) |
 | Strg+P / Strg+N | zur vorigen / nächsten eigenen Nachricht |
 | Strg+L | Bildschirm neu zeichnen |
+| Maus | Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile |
 
 Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `j`/`i`/`n` (englisch `y`/`a`/`n`) und Enter oder mit Feedback als Text.
 
@@ -47,7 +48,7 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - **Streaming-Antworten** mit zusammengefasstem Denkprozess (grau, `✻`)
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
-- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
+- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
 - **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `j` ja, `i` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
 - **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
@@ -77,7 +78,7 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 
 ## Installation
 
-Anleitung für Kollegen und Admins (fertiges Paket, Freigabeliste, Fehlerhilfe): **[INSTALL.md](INSTALL.md)**. Aus dem Quellcode:
+Anleitung für Kollegen und Admins (fertiges Paket, Freigabeliste, Fehlerhilfe): **[INSTALL.md](INSTALL.md)**. Aus dem Quellcode, mit Node ab 23.6:
 
 ```bash
 cd kodo
@@ -272,10 +273,13 @@ kodo                                  # interaktiv im aktuellen Ordner
 kodo -d ~/code/mein-projekt           # anderer Projektordner
 kodo run "Füge Tests für utils.ts hinzu" --yolo   # einmalig, ohne Rückfragen
 kodo --plan                           # im Plan-Modus starten
-kodo -c                               # letzte Sitzung fortsetzen
+kodo -c                               # letzte Sitzung fortsetzen (nur mit "storeSessions": true)
+kodo -s <id>                          # bestimmte Sitzung laden
 kodo -p openai -m gpt-5-mini          # OpenAI mit bestimmtem Modell
 kodo -m claude-sonnet-5-5 -e medium   # anderes Claude-Modell / andere Denktiefe
 ```
+
+Alle Optionen zeigt `kodo --help`. Als Umgebungsvariablen gehen auch `KODO_PROVIDER` und `KODO_MODEL` (wie `-p` und `-m`) sowie `KODO_HOME` (anderer Ordner statt `~/.kodo`).
 
 ### Befehle in der Sitzung
 
@@ -335,6 +339,7 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/external.ts` | eigener Editor, Bilder aus Zwischenablage und Drag & Drop |
 | `src/markdown.ts` | Markdown-Darstellung für gestreamten Text |
 | `src/config.ts` | Konfigurationsdatei (opencode-Format) |
+| `src/prefs.ts` | gemerkte Einstellungen wie Farbschema und Sprache (`~/.kodo/ui.json`) |
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
 | `src/skills.ts` | Skills finden, lesen, anlegen |
@@ -345,10 +350,9 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |
 | `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |
 | `src/agent.ts` | Agent-Loop: Tool-Ausführung, Berechtigungen, Modi, Kosten |
-| `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl |
+| `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl; `types.ts` – gemeinsame Schnittstelle |
 | `src/tools.ts` | Tool-Definitionen (JSON-Schema + zod-Validierung) |
 | `src/session.ts` | Sitzungen speichern/laden |
-| `src/ui.ts` | Terminal-Ausgabe |
 | `test/mock-server.ts`, `test/mock-openai.ts` | Mocks der Claude- bzw. OpenAI-API für Offline-Tests (`mock-openai` kann auch Effort-Ablehnung und „Kontext voll“ simulieren) |
 | `test/markdown-demo.ts` | streamt Beispiel-Markdown durch den Renderer (`node test/markdown-demo.ts`) |
 

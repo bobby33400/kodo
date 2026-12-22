@@ -51,6 +51,9 @@ Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt
 | `/help` | Übersicht aller Befehle, `/help-all` mit Beschreibung |
 | Tab | Plan-Modus: KODO liest nur und ändert nichts |
 | Esc | bricht die laufende Antwort ab |
+| `@datei` | hängt eine Datei an deine Nachricht an |
+| Text mit der Maus markieren | kopiert ihn sofort, unten erscheint „✓ Kopiert“ |
+| Weiterschreiben, während KODO arbeitet | greift ein: KODO liest es nach dem laufenden Schritt |
 | `/undo` | macht die Dateiänderungen der letzten Antwort rückgängig |
 | `/datenfluss` | zeigt, was an welchen Dienst ging |
 
@@ -63,7 +66,7 @@ Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt
 
 ### Aktualisieren und entfernen
 
-Aktualisieren: die neue Datei genauso installieren wie beim ersten Mal. Welche Version du hast, zeigt:
+Aktualisieren: die neue Datei genauso installieren wie beim ersten Mal und KODO neu starten. Einstellungen und Key bleiben erhalten. Welche Version du hast, zeigt:
 
 ```bash
 npm ls -g kodo
