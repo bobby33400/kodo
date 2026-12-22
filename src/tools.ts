@@ -5,7 +5,7 @@ import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { resolveInside, isSensitiveFile, relPath } from "./safety.ts";
 import { runCommand, execText } from "./exec.ts";
-import { gitFiles } from "./git.ts";
+import { gitFiles, isGitRepo, uncommitted } from "./git.ts";
 import { skillFile, skillText, type Skill } from "./skills.ts";
 
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
@@ -477,5 +477,52 @@ const taskList = tool({
   run: byAgent,
 });
 
+// ---------------------------------------------------------------- sub-agents
+const agentTool = tool({
+  name: "agent",
+  mutating: false,
+  schema: z.object({ agent: z.string().min(1), title: z.string().min(1).max(200), task: z.string().min(1) }),
+  spec: {
+    name: "agent",
+    // the list of agents is added in Agent.toolSpecs
+    description:
+      "Send a sub-agent to search or review. It works with its own context, can only read, and returns a report. Use it when many files must be searched and only the answer matters, or for an independent review of finished work. For a known file or a single search use the normal tools, they are faster. Start several in one turn if their tasks do not depend on each other. Its report is a hint, not proof: check what matters.",
+    input_schema: {
+      type: "object",
+      properties: {
+        agent: { type: "string", description: "Name of the agent" },
+        title: { type: "string", description: "3-6 words for the user, in their language" },
+        task: { type: "string", description: "The full task. The agent does not see this conversation: include what it needs to know and what the report should contain." },
+      },
+      required: ["agent", "title", "task"],
+    },
+  },
+  describe: (i) => `${i.agent} · ${i.title}`,
+  run: byAgent,
+});
+
+/** Only for sub-agents: they have no shell to run git with. */
+const changes = tool({
+  name: "changes",
+  mutating: false,
+  schema: z.object({}),
+  spec: {
+    name: "changes",
+    description: "Show all uncommitted changes of the project as a diff, including new files.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  describe: () => "",
+  async run(_i, ctx) {
+    if (!(await isGitRepo(ctx.root))) throw new Error(tr`Kein Git-Projekt.`);
+    const { staged, rest, skipped } = await uncommitted(ctx.root);
+    const parts = [staged && `Staged:\n${staged}`, rest && `${staged ? "Not staged:\n" : ""}${rest}`, skipped.length && `Not shown, may hold secrets: ${skipped.join(", ")}`].filter(Boolean);
+    return truncate(parts.join("\n\n") || "No uncommitted changes.", 100_000);
+  },
+});
+
+/** What sub-agents may use: nothing here changes files or runs programs. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill, presentPlan, askUserTool, taskList];
+export const SUB_TOOLS: ToolDef<any>[] = [readFile, glob, grep, listDir, changes];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill, presentPlan, askUserTool, taskList, agentTool];

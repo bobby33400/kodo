@@ -15,7 +15,8 @@ import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
 import { runSetup } from "./setup.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
-import { commit, diffText, gitText, isGitRepo, pendingCommit } from "./git.ts";
+import { commit, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
+import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agents.ts";
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -281,13 +282,11 @@ export const COMMANDS: Command[] = [
     },
     async run(ctx) {
       if (!(await isGitRepo(ctx.root))) return void out(c.gray(tr`Kein Git-Projekt.\n`));
-      const p = await pendingCommit(ctx.root);
-      const staged = p.staged ? await diffText(ctx.root, p) : "";
-      const rest = await diffText(ctx.root, { ...p, staged: false, files: p.staged ? (await gitText(ctx.root, ["diff", "--name-only", "--no-renames", "-z", "--relative"])).split("\0").filter(Boolean) : p.files });
-      if (!staged && !rest && !p.skipped.length) return void out(c.gray(tr`Keine Änderungen.\n`));
+      const { staged, rest, skipped } = await uncommitted(ctx.root);
+      if (!staged && !rest && !skipped.length) return void out(c.gray(tr`Keine Änderungen.\n`));
       if (staged) out(`\n${c.bold(tr`Vorgemerkt (staged)`)}\n${colorDiff(staged)}`);
-      if (rest) out(`\n${c.bold(p.staged ? tr`Nicht vorgemerkt` : tr`Änderungen`)}\n${colorDiff(rest)}`);
-      if (p.skipped.length) out(c.yellow(tr`Nicht gezeigt (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
+      if (rest) out(`\n${c.bold(staged ? tr`Nicht vorgemerkt` : tr`Änderungen`)}\n${colorDiff(rest)}`);
+      if (skipped.length) out(c.yellow(tr`Nicht gezeigt (mögliche Zugangsdaten): ${skipped.join(", ")}\n`));
     },
   },
   {
@@ -342,6 +341,15 @@ export const COMMANDS: Command[] = [
       { value: "claude off", hint: tr`Skills von Claude Code nicht laden` },
     ],
     run: runSkills,
+  },
+  {
+    name: "agents",
+    args: "[new <name>|on|off]",
+    get description() {
+      return tr`Sub-Agenten anzeigen oder anlegen (Helfer, die suchen und prüfen, aber nichts ändern)`;
+    },
+    complete: () => [{ value: "new", hint: tr`neuen Agenten im Projekt anlegen: new <name>` }, { value: "on" }, { value: "off", hint: tr`keine Sub-Agenten einsetzen` }],
+    run: runAgents,
   },
   {
     name: "init",
@@ -459,7 +467,7 @@ export const COMMANDS: Command[] = [
       out(`\n${c.bold(tr`Datenfluss dieser Sitzung`)} ${c.gray(tr`(nur im Arbeitsspeicher, wird nirgends gespeichert)`)}\n`);
       flows.forEach((f, n) => {
         const time = f.time.toTimeString().slice(0, 8);
-        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(purposeText(f.purpose))} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)} · ${f.model}${f.delivered ? "" : c.yellow(tr`  nicht zugestellt`)}\n`);
+        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(purposeText(f))} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)} · ${f.model}${f.delivered ? "" : c.yellow(tr`  nicht zugestellt`)}\n`);
         for (const i of f.items) out(`    ${c.gray("•")} ${i.label} ${c.gray(fmtBytes(i.bytes))}\n`);
         if (!f.items.length) out(c.gray(tr`    (nichts Neues – nur der bisherige Verlauf)\n`));
         out(c.gray(tr`    gesamt gesendet: ${fmtBytes(f.totalBytes)} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n`));
@@ -582,6 +590,30 @@ async function runRewind(ctx: CommandContext) {
   if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
   if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
   ctx.editInput(turn.text);
+}
+
+async function runAgents(ctx: CommandContext, arg: string) {
+  const [what, name] = arg.split(/\s+/);
+  if (what === "on" || what === "off") {
+    savePrefs({ agents: what === "on" });
+    ctx.agent.refreshInstructions();
+  } else if (what === "new") {
+    if (!name || !/^[a-z0-9][a-z0-9_-]{0,40}$/.test(name)) return void out(c.red(tr`Name fehlt oder ist ungültig. Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche, z. B. /agents new security\n`));
+    try {
+      out(c.green(tr`✓ Angelegt: ${await createAgent(ctx.root, name)}\n`));
+      out(c.gray(tr`Trag dort Beschreibung und Anleitung ein. Mit "model: …" im Kopf nutzt er ein anderes Modell desselben Anbieters.\n`));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      out(c.red(tr`Den Agenten "${name}" gibt es schon.\n`));
+    }
+    return ctx.agent.refreshInstructions();
+  } else if (what) return void out(c.red("/agents · /agents new <name> · /agents on|off\n"));
+  if (loadPrefs().agents === false) return void out(c.gray(tr`Sub-Agenten: aus. Einschalten mit /agents on\n`));
+  // files may have changed since the last message
+  ctx.agent.refreshInstructions();
+  out("\n");
+  for (const a of await loadAgents(ctx.root)) out(`${c.cyan(a.name)}  ${c.gray(`${agentOrigin(a)}${a.model ? ` · ${clean(a.model)}` : ""}`)}\n  ${aboutAgent(a)}\n`);
+  out(c.gray(tr`\nkodo setzt sie bei Bedarf selbst ein, oder du sagst es, z. B. "Lass review meine Änderungen prüfen". Sie lesen nur und kosten eigene Tokens.\n`));
 }
 
 async function runSkills(ctx: CommandContext, arg: string) {

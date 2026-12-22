@@ -69,6 +69,8 @@ export interface Sink {
   activity?(text: string): void;
   /** something that is laid out when drawn (table, tool call, data flow) */
   block?(b: Block): void;
+  /** a block changed after it was added */
+  update?(b: Block): void;
   /** result of the latest tool call */
   result?(r: ResultView): void;
   /** remove everything from this line on */
@@ -139,6 +141,7 @@ const TOOL_LABELS: Record<string, string> = {
   grep: "Grep",
   list_dir: "List",
   skill: "Skill",
+  agent: "Agent",
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
@@ -160,6 +163,44 @@ export function toolResultLine(result: string, isError: boolean, tool = "") {
   out(renderBlock({ type: "output", result: view }, process.stdout.columns || 100, false).join("\n") + "\n");
 }
 
+const flowItems = (r: FlowRecord) => r.items.map((i) => ({ label: clean(i.label), short: clean(i.short ?? i.label), size: fmtBytes(i.bytes) }));
+
+/**
+ * Sub-agents can work side by side, so each keeps its own place in the
+ * conversation: one line for the call, one for all data it has sent so far.
+ */
+export function agentLine(summary: string): { flow(r: FlowRecord): void; now(text: string): void; done(result: string, isError: boolean): void } {
+  const text = clean(summary);
+  if (!sink.block || !sink.update) {
+    toolLine("agent", text);
+    return { flow: flowLine, now() {}, done: (result, isError) => toolResultLine(`${text}\n${result}`, isError, isError ? "" : "agent") };
+  }
+  const b: Extract<Block, { type: "tool" }> = { type: "tool", label: toolLabel("agent"), text };
+  section("tool");
+  sink.block(b);
+  let requests = 0;
+  let total = 0;
+  const items: ReturnType<typeof flowItems> = [];
+  const changed = () => sink.update!(b);
+  return {
+    flow(r) {
+      requests++;
+      total += r.totalBytes;
+      items.unshift(...flowItems(r)); // the latest is the most interesting
+      b.flow = { head: `${r.target} · ${shortEndpoint(r.endpoint)} · ${requests === 1 ? tr`1 Anfrage` : tr`${requests} Anfragen`}`, items, total: fmtBytes(total) };
+      changed();
+    },
+    now(t) {
+      b.now = clean(t);
+      changed();
+    },
+    done(result, isError) {
+      b.result = viewResult("agent", result, isError);
+      changed();
+    },
+  };
+}
+
 /**
  * One line per model request: where it goes and what is new in it.
  * "↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Datei src/app.ts (2,1 KB), Nachricht (96 B)   gesamt 14,2 KB"
@@ -167,13 +208,12 @@ export function toolResultLine(result: string, isError: boolean, tool = "") {
 export function flowLine(r: FlowRecord) {
   if (sink.block) {
     section("plain");
-    const what = r.purpose === "Antwort" ? "" : `${purposeText(r.purpose)} · `;
-    const items = r.items.map((i) => ({ label: clean(i.label), short: clean(i.short ?? i.label), size: fmtBytes(i.bytes) }));
-    return sink.block({ type: "flow", head: `${what}${r.target} · ${shortEndpoint(r.endpoint)}`, items, total: fmtBytes(r.totalBytes) });
+    const what = r.purpose === "Antwort" ? "" : `${purposeText(r)} · `;
+    return sink.block({ type: "flow", head: `${what}${r.target} · ${shortEndpoint(r.endpoint)}`, items: flowItems(r), total: fmtBytes(r.totalBytes) });
   }
   const shown = r.items.slice(0, 3).map((i) => `${i.label} (${fmtBytes(i.bytes)})`);
   if (r.items.length > 3) shown.push(tr`+${r.items.length - 3} weitere`);
-  const what = r.purpose === "Antwort" ? "" : `${purposeText(r.purpose)} · `;
+  const what = r.purpose === "Antwort" ? "" : `${purposeText(r)} · `;
   section("plain");
   out(
     `\n${c.faint("↗")} ${c.gray(`${what}${r.target} · ${shortEndpoint(r.endpoint)} · ${r.model}`)}` +

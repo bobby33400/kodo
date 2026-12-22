@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import type { Provider } from "./providers/types.ts";
 import { loadConfig, keyVariables, type KodoConfig } from "./config.ts";
 import { DEFAULT_DENY } from "./permissions.ts";
-import { MissingKeyError, resolveProvider, policyWarnings } from "./providers/resolve.ts";
+import { MissingKeyError, isRestricted, modelChoices, resolveProvider, policyWarnings } from "./providers/resolve.ts";
 import { noProvider } from "./setup.ts";
 import { loadPolicy, setActivePolicy } from "./policy.ts";
 import { Agent, type Effort } from "./agent.ts";
@@ -128,6 +128,7 @@ async function main() {
     hiddenEnv: [...keyVariables(config), ...(policy?.providers.flatMap((p) => p.apiKeyEnv ?? []) ?? [])],
     passEnv: config.passEnv,
     formatters: config.formatters,
+    modelAllowed: (provider: string | undefined, model: string) => !isRestricted(config) || modelChoices(config).some((m) => m.value === `${provider}/${model}`),
   };
   const showWarnings = () => warnings.forEach((w) => out(c.yellow(`⚠ ${w}\n`)));
 

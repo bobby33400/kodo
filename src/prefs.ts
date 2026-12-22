@@ -7,6 +7,8 @@ export interface Prefs {
   theme?: string;
   language?: string;
   notify?: boolean;
+  /** false: the model gets no sub-agents */
+  agents?: boolean;
   /** format changed files: true = with the project's formatter, false = never */
   format?: boolean;
   /** also load skills written for Claude Code */

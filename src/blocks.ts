@@ -20,7 +20,7 @@ export interface ResultView {
 
 export type Block =
   | { type: "table"; lines: string[] }
-  | { type: "tool"; label: string; text: string; result?: ResultView; open?: boolean }
+  | { type: "tool"; label: string; text: string; result?: ResultView; open?: boolean; /** requests a sub-agent sent */ flow?: Omit<Extract<Block, { type: "flow" }>, "type">; /** what it is doing */ now?: string }
   | { type: "output"; result: ResultView; open?: boolean }
   | { type: "flow"; head: string; items: { label: string; short: string; size: string }[]; total: string; open?: boolean };
 
@@ -33,6 +33,8 @@ export function viewResult(tool: string, result: string, error: boolean): Result
   if (error) return { error, summary: "", lines, peek: 6, from: "start" };
   const v = (summary: string, peek = 0, body = lines): ResultView => ({ error, summary, lines: body, peek, from: "end" });
   switch (tool) {
+    case "agent":
+      return { ...v(tr`Bericht: ${plural(lines.length, tr`Zeile`, tr`Zeilen`)}`, 3), from: "start" };
     case "skill":
       return v(plural(lines.length, tr`Zeile`, tr`Zeilen`));
     case "read_file":
@@ -84,6 +86,8 @@ export function renderBlock(b: Block, width: number, expanded: boolean): string[
       const text = /^[^\s]+$/.test(first) ? truncatePath(first, room) : truncate(first, room);
       const rows = [head + c.gray(text) + sum];
       if (open && b.text !== text) rows.push(...b.text.split("\n").flatMap((l) => wrapAnsi(`    ${c.gray(l)}`, width)));
+      if (b.flow) rows.push(...renderBlock({ type: "flow", ...b.flow }, width - 4, open).map((r) => `    ${r}`));
+      if (b.now && !b.result) rows.push(truncate(c.faint(`    … ${b.now}`), width));
       return b.result ? [...rows, ...resultRows(b.result, width, open)] : rows;
     }
     case "output": {
@@ -125,7 +129,7 @@ export function blockText(b: Block): string {
     case "table":
       return b.lines.join("\n");
     case "tool":
-      return [b.label, b.text, b.result?.summary, ...(b.result?.lines ?? [])].join("\n");
+      return [b.label, b.text, ...(b.flow?.items.map((i) => i.label) ?? []), b.result?.summary, ...(b.result?.lines ?? [])].join("\n");
     case "output":
       return [b.result.summary, ...b.result.lines].join("\n");
     case "flow":

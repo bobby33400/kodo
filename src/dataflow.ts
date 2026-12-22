@@ -16,7 +16,9 @@ export interface FlowItem {
 
 export interface FlowRecord {
   time: Date;
-  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage";
+  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage" | "Agent";
+  /** name of the sub-agent */
+  who?: string;
   /** false: the request failed; its content counts as not delivered and is listed again next time */
   delivered: boolean;
   /** provider name, e.g. "Firmen-KI" */
@@ -33,8 +35,8 @@ export interface FlowRecord {
 const baseName = (p: string) => p.split("/").at(-1)!;
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
-export function purposeText(p: FlowRecord["purpose"]): string {
-  return p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
+export function purposeText({ purpose: p, who }: Pick<FlowRecord, "purpose" | "who">): string {
+  return p === "Agent" ? `Agent ${who}` : p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
 }
 
 export function fmtBytes(n: number): string {
@@ -46,6 +48,7 @@ export function fmtBytes(n: number): string {
 
 export function describeFlow(args: {
   purpose: FlowRecord["purpose"];
+  who?: string;
   target: string;
   endpoint: string;
   model: string;
@@ -86,7 +89,7 @@ export function describeFlow(args: {
         answers++;
         answerBytes += bytes(JSON.stringify(part));
       } else if (role !== "user") continue;
-      else if (b.type === "text") items.push(...textItems(b.text ?? ""));
+      else if (b.type === "text") items.push(...(args.purpose === "Agent" ? [{ label: tr`Auftrag des Modells an den Agenten`, short: tr`Auftrag`, bytes: bytes(b.text ?? "") }] : textItems(b.text ?? "")));
       else if (b.type === "image") items.push({ label: tr`Bild`, bytes: Math.round(((b as { source?: { data?: string } }).source?.data?.length ?? 0) * 0.75) });
       else if (b.type === "tool_result") {
         const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
@@ -101,6 +104,7 @@ export function describeFlow(args: {
   const record: FlowRecord = {
     time: new Date(),
     purpose: args.purpose,
+    who: args.who,
     delivered: false,
     target: args.target,
     endpoint: args.endpoint,
@@ -156,6 +160,10 @@ function toolResultLabel(call: { name: string; input: Record<string, unknown> } 
       const range = typeof i.offset === "number" || typeof i.limit === "number" ? tr` (ab Zeile ${from})` : "";
       return tr`Dateiinhalt ${s(i.path)}${range}`;
     }
+    case "agent":
+      return tr`Bericht von Agent ${s(i.agent)}`;
+    case "changes":
+      return tr`Git-Diff der offenen Änderungen`;
     case "ask_user":
       return tr`Deine Antwort auf eine Frage`;
     case "present_plan":

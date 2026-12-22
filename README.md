@@ -20,7 +20,7 @@ kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
 
 | Taste | Wirkung |
 |---|---|
-| Enter | senden (während kodo arbeitet: in die Warteschlange) |
+| Enter | senden; während kodo arbeitet: eingreifen (kodo liest die Nachricht nach dem laufenden Schritt) |
 | Strg+J | neue Zeile im Eingabefeld; eingefügter Text mit Zeilenumbrüchen bleibt mehrzeilig |
 | `/` · `@` · `!` | Befehlsmenü · Dateivorschläge · Shell-Befehl |
 | Tab | bei leerer Eingabe: Plan/Build wechseln; im Menü: übernehmen |
@@ -45,19 +45,23 @@ Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste
 - **Streaming-Antworten** mit zusammengefasstem Denkprozess (grau, `✻`)
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
-- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `tasks` (Aufgabenliste), `ask_user` (Rückfrage) und `present_plan` (Plan vorlegen)
+- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
 - **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `j` ja, `i` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
 - **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
 - **Eigene Befehle** als Markdown-Dateien, siehe unten.
 - **Befehlsmenü:** Tippt man `/`, erscheint eine Liste aller Befehle mit Beschreibung. Sie filtert beim Tippen; ↑/↓ wählen, Tab vervollständigt, Enter übernimmt bzw. führt aus, Esc schließt. Auch Argumente haben Vorschläge (Modelle bei `/model`, Anbieter bei `/provider`, Sitzungen bei `/load` …).
-- **`@datei`** hängt eine Datei an die Nachricht an, mit Vorschlägen aus dem Projekt beim Tippen (`@` + Teil des Namens). `@ordner` hängt die Ordnerliste an.
+- **`@datei`** hängt eine Datei an die Nachricht an, mit Vorschlägen aus dem Projekt beim Tippen (`@` + Teil des Namens). `@ordner` hängt die Ordnerliste an. `@src/app.ts#20-45` schickt nur diese Zeilen.
+- **Eingreifen:** Was du während der Arbeit schreibst, bekommt das Modell direkt nach dem laufenden Schritt. Befehle mit `/` und `!` warten bis zum Ende der Antwort.
+- **`/btw <frage>`:** Zwischenfrage zur Unterhaltung, auch während kodo arbeitet. Frage und Antwort stehen über dem Eingabefeld und kommen nicht in den Verlauf. Esc schließt.
 - **Bilder:** `@bild.png`, eine Bilddatei ins Fenster ziehen oder Strg+V. PNG, JPEG, GIF und WebP bis 5 MB. Das Modell muss Bilder verstehen; lehnt der Server sie ab, sagt kodo das und nimmt das Bild wieder aus der Unterhaltung.
 - **Lange eingefügte Texte** erscheinen als `[Einfügung 1: 300 Zeilen]` und werden vollständig gesendet.
 - **Rückfragen mit Auswahl:** Ist etwas unklar, kann das Modell nachfragen und Antworten vorschlagen. Eigener Text geht immer.
 - **`/rewind`** (oder Esc Esc) geht zu einer früheren Nachricht zurück, auf Wunsch samt Dateiänderungen. Die Nachricht steht danach zum Ändern im Eingabefeld.
 - **`!befehl`** führt einen Shell-Befehl direkt aus (z. B. `!npm test`); die Ausgabe geht mit der nächsten Nachricht an das Modell.
-- **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig, in Git-Projekten auch die von Shell-Befehlen (außer an Dateien, die `.gitignore` ausschließt). Hast du eine Datei danach selbst geändert, bleibt sie unangetastet; `/undo force` überschreibt sie.
+- **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig, in Git-Projekten auch die von Shell-Befehlen (außer an Dateien, die `.gitignore` ausschließt). Hast du eine Datei danach selbst geändert, bleibt sie unangetastet; `/undo force` überschreibt sie. `/redo` holt die Änderungen zurück, solange danach nichts Neues geändert wurde.
+- **Formatierer:** Nach `/format on` formatiert kodo geänderte Dateien mit dem Werkzeug des Projekts, siehe „Befehlsregeln“.
+- **Sub-Agenten** suchen und prüfen parallel in einem eigenen Kontext, siehe unten.
 - **Eingabeverlauf** mit ↑/↓, auch über Neustarts hinweg (`~/.kodo/history`).
 - **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`. Ist der Plan fertig, legt das Modell ihn zur Freigabe vor; nach dem Ja setzt es ihn um. Von Hand: `/go`.
 - **Projektregeln:** `AGENTS.md`, `CLAUDE.md` oder `KODO.md` im Projektordner werden automatisch in den System-Prompt geladen.
@@ -132,7 +136,8 @@ In `~/.kodo/config.json`:
     "deny": ["rm -rf *", "git push *"]
   },
   "checks": ["npm test"],
-  "passEnv": ["GITHUB_TOKEN"]
+  "passEnv": ["GITHUB_TOKEN"],
+  "formatters": { "*.sql": "sqlfluff fix $FILE" }
 }
 ```
 
@@ -140,6 +145,7 @@ In `~/.kodo/config.json`:
 - **`deny`** läuft nie, auch nicht mit `--yolo`. Standard ist `rm -rf *` in allen Schreibweisen; eine eigene Liste ersetzt den Standard. Admins können über `"denyCommands"` in der Richtlinie weitere sperren. Das schützt vor Versehen, ist aber keine Sandbox: Ein Skript kann mehr tun, als seine Befehlszeile zeigt.
 - **`checks`** laufen nach Dateiänderungen und brauchen wie jeder Befehl eine Freigabe. Auch eine `kodo.json` im Projekt darf sie vorschlagen – Regeln, Anbieter und `passEnv` dagegen nicht.
 - **`passEnv`**: Befehle des Modells sehen keine Umgebungsvariablen, die nach Schlüssel, Token oder Passwort aussehen. Hier stehen Ausnahmen.
+- **`formatters`**: eigene Formatierer nach Dateimuster, nur aus dieser Datei. Mit `/format on` kommen Biome, Prettier, Ruff, Black, gofmt, rustfmt und clang-format dazu, wenn das Projekt sie nutzt. Vor dem ersten Lauf fragt kodo. Dateien, die dem Formatierer bisher nicht folgen, bleiben unverändert, damit aus einer kleinen Änderung keine große wird (gilt nicht für eigene Formatierer). `/format off` schaltet alles ab.
 
 **Eigene Befehle:** `.kodo/commands/review.md` im Projekt oder `~/.kodo/commands/review.md` wird zu `/review`:
 
@@ -176,6 +182,28 @@ description: Release vorbereiten, wenn eine neue Version veröffentlicht werden 
 - Neue oder geänderte Skills gelten für das Modell ab `/clear` oder dem nächsten Start, als `/name` sofort.
 
 **Was wofür?** `AGENTS.md`: kurze Regeln, die immer gelten. Eigene Befehle: Aufträge, die du selbst startest. Skills: längere Abläufe, die kodo bei Bedarf nutzt.
+
+## Sub-Agenten
+
+Ein Sub-Agent bekommt eine Teilaufgabe, arbeitet in einem eigenen Kontext und liefert nur einen Bericht zurück. Bis zu vier arbeiten gleichzeitig. kodo setzt sie bei Bedarf selbst ein, oder du sagst es: „Lass review meine Änderungen prüfen“.
+
+- **`explore`** durchsucht das Projekt und beantwortet eine Frage dazu.
+- **`review`** prüft offene Änderungen auf Fehler, Sicherheitslücken und fehlende Tests.
+
+Eigene legst du mit `/agents new security` an (`.kodo/agents/security.md`, für alle Projekte: `~/.kodo/agents/`):
+
+```markdown
+---
+description: Prüft Änderungen auf Sicherheitslücken.
+model: modell-b
+---
+Achte besonders auf SQL, Pfade und Rechteprüfungen.
+```
+
+- **Nur lesen:** Sub-Agenten können keine Dateien ändern, keine Befehle ausführen und keine Dateien mit Zugangsdaten lesen, auch nicht mit `--yolo`.
+- **Modell:** `model` ist freiwillig und gilt nur beim gerade genutzten Anbieter. Ist es nicht freigegeben, bricht der Agent ab; kodo nimmt kein anderes.
+- **Datenfluss:** Jede Anfrage wird wie alle anderen gegen die Freigabeliste geprüft. Was an den Anbieter geht, steht in der Zeile des Agenten und einzeln in `/datenfluss`.
+- **Kosten:** Jeder Agent verbraucht eigene Tokens. `/agents off` schaltet sie ab.
 
 ## Sicherheit, Freigabeliste und Datenschutz
 
@@ -262,7 +290,10 @@ Tippe `/` für das Menü. Übersicht:
 | `/provider <name>` | Anbieter wechseln |
 | `/effort <stufe>` | Denktiefe (low, medium, high, xhigh, max) |
 | `/compact` | Verlauf zusammenfassen, um Kontext freizumachen |
-| `/undo`, `/undo force` | Dateiänderungen der letzten Antwort zurücknehmen |
+| `/undo`, `/undo force`, `/redo` | Dateiänderungen der letzten Antwort zurücknehmen / wiederholen |
+| `/btw <frage>` | Zwischenfrage, die nicht in der Unterhaltung landet |
+| `/format [on\|off]` | geänderte Dateien formatieren |
+| `/agents`, `/agents new <name>`, `/agents on\|off` | Sub-Agenten anzeigen, anlegen, ein- und ausschalten |
 | `/diff` | nicht committete Änderungen anzeigen |
 | `/commit [nachricht]` | Änderungen committen; ohne Text schreibt das Modell die Nachricht |
 | `/check [befehl\|off]` | Prüfung nach Dateiänderungen festlegen |
@@ -302,6 +333,8 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
 | `src/skills.ts` | Skills finden, lesen, anlegen |
+| `src/agents.ts`, `src/subagent.ts` | Sub-Agenten: Definitionen und Ablauf |
+| `src/format.ts` | Formatierer finden |
 | `src/permissions.ts` | Befehlsregeln |
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |

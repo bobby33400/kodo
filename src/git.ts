@@ -162,6 +162,14 @@ export async function diffText(root: string, p: PendingCommit): Promise<string> 
   return text;
 }
 
+/** All uncommitted changes; staged ones apart. Secret files are only named. */
+export async function uncommitted(root: string): Promise<{ staged: string; rest: string; skipped: string[] }> {
+  const p = await pendingCommit(root);
+  const staged = p.staged ? await diffText(root, p) : "";
+  const files = p.staged ? (await gitText(root, ["diff", "--name-only", "--no-renames", "-z", "--relative"])).split("\0").filter(Boolean) : p.files;
+  return { staged, rest: await diffText(root, { ...p, staged: false, files }), skipped: p.skipped };
+}
+
 export async function commit(root: string, p: PendingCommit, message: string): Promise<string> {
   if (!p.staged) await git(root, ["add", "--", ...p.files.map((f) => `:(literal)${f}`)]);
   await git(root, ["commit", "-F", "-"], { input: message, timeout: 300_000 });

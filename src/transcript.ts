@@ -119,6 +119,13 @@ export class Transcript implements Sink {
     } else this.block({ type: "output", result: r });
   }
 
+  update(b: Block) {
+    const i = this.lines.lastIndexOf(MARK + this.blocks.indexOf(b));
+    if (i < 0) return; // removed by /clear or /rewind
+    this.forget(i);
+    this.onChange();
+  }
+
   private forget(i: number) {
     for (const e of ["0", "1"]) this.cache.delete(`${this.kinds[i]}\u0000${e}${this.lines[i]}`);
   }
