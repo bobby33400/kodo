@@ -75,6 +75,8 @@ Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste
 
 ## Installation
 
+Anleitung für Kollegen und Admins (fertiges Paket, Freigabeliste, Fehlerhilfe): **[INSTALL.md](INSTALL.md)**. Aus dem Quellcode:
+
 ```bash
 cd kodo
 npm install

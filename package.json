@@ -29,7 +29,8 @@
   "files": [
     "bin",
     "dist",
-    "README.md"
+    "README.md",
+    "INSTALL.md"
   ],
   "keywords": [
     "ai",

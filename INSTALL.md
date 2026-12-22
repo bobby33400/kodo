@@ -1,0 +1,179 @@
+# KODO installieren
+
+KODO ist ein Coding-Agent fürs Terminal. Er liest und ändert Dateien in deinem Projekt, führt nach Rückfrage Befehle aus und nutzt dafür die KI, die eingerichtet ist.
+
+- [Für Kollegen](#für-kollegen): installieren und loslegen
+- [Für den Admin](#für-den-admin): Paket verteilen, Freigabeliste einrichten
+- [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
+
+> **Stand:** frühe Version. Getestet auf macOS. Linux sollte laufen, ist aber nicht getestet. Windows geht nur über WSL, ebenfalls ungetestet.
+
+## Für Kollegen
+
+**Du brauchst:** Node.js ab Version 20, die Datei `kodo-<version>.tgz` und deinen eigenen API-Key.
+
+### 1. Installieren
+
+Node prüfen (fehlt es: <https://nodejs.org>):
+
+```bash
+node --version
+```
+
+KODO installieren, im Ordner mit der Datei. `<version>` durch die Zahl im Dateinamen ersetzen:
+
+```bash
+npm install -g ./kodo-<version>.tgz
+```
+
+### 2. Einrichten
+
+```bash
+kodo setup
+```
+
+- **Hat der Admin eine Freigabeliste eingerichtet?** Dann fragt KODO nur nach deinem API-Key.
+- **Sonst** wähle „Firmen-Server“ und gib Name, Adresse und Key ein. Die Adresse bekommst du vom Admin. KODO zeigt dann die Modelle zur Auswahl.
+
+Der Key ist beim Eintippen verdeckt und steht danach in `~/.kodo/config.json`, die nur du lesen kannst. Teile ihn mit niemandem, auch nicht im Chat.
+
+### 3. Loslegen
+
+```bash
+cd ~/mein-projekt
+kodo
+```
+
+Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt aufgebaut ist.“
+
+| Das solltest du kennen | |
+|---|---|
+| `/help` | Übersicht aller Befehle, `/help-all` mit Beschreibung |
+| Tab | Plan-Modus: KODO liest nur und ändert nichts |
+| Esc | bricht die laufende Antwort ab |
+| `/undo` | macht die Dateiänderungen der letzten Antwort rückgängig |
+| `/datenfluss` | zeigt, was an welchen Dienst ging |
+
+### Bitte beachten
+
+- **Lies, was du freigibst.** Vor jeder Änderung und jedem Befehl zeigt KODO, was passieren soll. Ein freigegebener Befehl läuft mit deinen Rechten.
+- **`/yolo` schaltet diese Rückfragen ab.** Nutze es nur in Projekten, die in Git gesichert sind.
+- **Dein Code geht an den KI-Server:** alles, was du schreibst, anhängst oder was KODO dafür liest. Dateien wie `.env` gibt KODO nur nach ausdrücklicher Freigabe weiter. Ein Passwort mitten im Quellcode erkennt es nicht.
+- **Prüfe die Ergebnisse**, bevor du sie übernimmst. Die KI macht Fehler.
+
+### Aktualisieren und entfernen
+
+Aktualisieren: die neue Datei genauso installieren wie beim ersten Mal. Welche Version du hast, zeigt:
+
+```bash
+npm ls -g kodo
+```
+
+Entfernen:
+
+```bash
+npm uninstall -g kodo
+```
+
+Einstellungen und API-Key liegen dann noch in `~/.kodo`. Lösche den Ordner, wenn du sie nicht mehr brauchst.
+
+## Für den Admin
+
+### 1. Paket bauen
+
+Im Quellordner, danach die entstandene Datei `kodo-<version>.tgz` verteilen:
+
+```bash
+npm ci
+npm test
+npm pack
+```
+
+Das Paket enthält keinen API-Key und keine Einstellungen. Bei der Installation lädt npm drei Pakete und deren Abhängigkeiten aus der npm-Registry nach: `@anthropic-ai/sdk`, `openai` und `zod`.
+
+### 2. Freigabeliste einrichten
+
+Ohne Freigabeliste kann jeder Nutzer einen eigenen Anbieter eintragen. Mit ihr nutzt KODO nur die Anbieter, Adressen und Modelle, die darin stehen.
+
+| System | Pfad |
+|---|---|
+| macOS | `/Library/Application Support/kodo/policy.json` |
+| Linux | `/etc/kodo/policy.json` |
+
+Inhalt, mit euren Werten:
+
+```json
+{
+  "providers": {
+    "firma": {
+      "name": "Firmen-KI",
+      "type": "openai-compatible",
+      "baseURL": "https://ki.example.com/v1",
+      "models": {
+        "modell-a": { "limit": { "context": 400000 } }
+      }
+    }
+  },
+  "defaultModel": "firma/modell-a",
+  "allowSessionStorage": false,
+  "allowHistory": false,
+  "denyCommands": ["git push *"]
+}
+```
+
+- **`baseURL`**: die Adresse ohne `/chat/completions`, sonst genau so, wie der Server sie erwartet (mit `/v1`, `/api` …). Nur `https`.
+- **`limit.context`**: Größe des Kontextfensters in Tokens. Ohne Angabe fasst KODO lange Unterhaltungen erst zusammen, wenn der Server „voll“ meldet.
+- **`allowSessionStorage`, `allowHistory`**: Dürfen Nutzer Unterhaltungen und Eingaben auf ihrem Rechner speichern?
+- **`denyCommands`**: Befehle, die KODO nie ausführt, auch nicht mit `/yolo`.
+
+Die Datei muss root gehören und darf für andere nicht beschreibbar sein, sonst startet KODO nicht. Auf macOS, im Ordner mit deiner `policy.json`:
+
+```bash
+sudo mkdir -p "/Library/Application Support/kodo"
+sudo cp policy.json "/Library/Application Support/kodo/policy.json"
+sudo chown -R root:wheel "/Library/Application Support/kodo"
+sudo chmod 755 "/Library/Application Support/kodo"
+sudo chmod 644 "/Library/Application Support/kodo/policy.json"
+```
+
+Auf Linux genauso mit `/etc/kodo` und `root:root`. Für viele Rechner eignet sich eure Geräteverwaltung (MDM).
+
+Prüfen: `kodo` starten und `/richtlinie` eingeben. Dort muss „Admin-Richtlinie aktiv“ mit diesem Pfad stehen.
+
+### 3. Was die Freigabeliste nicht leistet
+
+- Sie steuert nur KODO. Befehle wie `curl`, die ein Nutzer freigibt, und andere Programme erfasst sie nicht. Wirklich durchsetzen lässt sich das nur im Netzwerk (Firewall oder Proxy).
+- `denyCommands` schützt vor Versehen, ist aber **keine Sandbox**. Ein Skript kann mehr tun, als sein Aufruf zeigt.
+- Ob der KI-Anbieter Daten speichert oder fürs Training nutzt, regeln seine Bedingungen. Das muss die Firma selbst prüfen.
+
+KODO selbst sendet keine Telemetrie und spricht nur mit dem eingerichteten KI-Server.
+
+### 4. Vor dem Verteilen testen
+
+Mit einem Test-Projekt in Git und dem echten Server:
+
+- [ ] `kodo setup` nimmt den Key an, und eine einfache Frage wird beantwortet
+- [ ] „Lies die README und fasse sie zusammen“: KODO liest die Datei wirklich
+- [ ] „Lege eine Datei test.txt mit dem Text Hallo an“: Rückfrage erscheint, Datei entsteht, `/undo` entfernt sie
+- [ ] „Führe git status aus“: Rückfrage erscheint, Ausgabe stimmt
+- [ ] Ein nicht freigegebenes Modell (`/model anderes-modell`) wird abgelehnt
+- [ ] `/datenfluss` zeigt nur euren Server
+- [ ] Bei Bedarf: ein Bild anhängen, `/agents on` ausprobieren (bis zu vier Anfragen gleichzeitig)
+
+Danach mit zwei, drei Kollegen beginnen und erst dann breiter verteilen.
+
+## Wenn etwas nicht klappt
+
+| Meldung oder Problem | Lösung |
+|---|---|
+| `EACCES` bei der Installation | npm darf nicht in den Systemordner schreiben. Node über Homebrew oder nvm installieren, dann geht es ohne `sudo`. |
+| `kodo: command not found` | Neues Terminal öffnen. Hilft das nicht: Der Ordner `bin` unter dem Pfad, den `npm prefix -g` zeigt, fehlt im `PATH`. |
+| Noch kein Modell eingerichtet | `kodo setup` ausführen |
+| Der Server hat den Key abgelehnt | Key neu kopieren oder beim Admin einen neuen holen, dann `kodo setup` |
+| Modell nicht verfügbar | Der Server ist nicht erreichbar oder kennt das Modell nicht. VPN prüfen. KODO wechselt absichtlich nicht auf ein anderes Modell. |
+| Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
+| Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |
+| Anzeige ist durcheinander | Strg+L zeichnet neu |
+| Text lässt sich nicht markieren | Option-Taste gedrückt halten (je nach Terminal Fn) oder `/copy` nutzen |
+
+Mehr zu allen Funktionen steht in der [README](README.md).
