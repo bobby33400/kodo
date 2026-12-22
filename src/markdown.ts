@@ -58,9 +58,8 @@ export class MarkdownStream {
   readonly enabled: boolean;
   private write: (s: string) => void;
 
-  constructor(write: (s: string) => void = (s) => process.stdout.write(s), enabled?: boolean) {
+  constructor(write: (s: string) => void = (s) => process.stdout.write(s), enabled?: boolean, sinkNow: Sink = getSink()) {
     this.write = write;
-    const sinkNow = getSink();
     this.logical = sinkNow.replaceTail ? sinkNow : null;
     this.enabled = enabled ?? (!!this.logical || (!!process.stdout.isTTY && !process.env.NO_COLOR));
   }

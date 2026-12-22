@@ -45,6 +45,8 @@ export interface KodoConfig {
   checks?: string[];
   /** environment variables that look secret but commands may see, e.g. ["GITHUB_TOKEN"] */
   passEnv?: string[];
+  /** own formatters, e.g. { "*.sql": "sqlfluff fix $FILE" } */
+  formatters?: Record<string, string>;
   /** notes about settings that were ignored (shown at startup) */
   warnings?: string[];
 }
@@ -99,7 +101,7 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
   if (project.storeSessions !== undefined || project.storeHistory !== undefined) {
     warnings.push(tr`Speicher-Einstellungen aus ${projectPath} werden ignoriert.`);
   }
-  if (project.permissions !== undefined || project.passEnv !== undefined) {
+  if (project.permissions !== undefined || project.passEnv !== undefined || project.formatters !== undefined) {
     warnings.push(tr`Befehlsregeln aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
   }
   if (Object.values(user.provider ?? {}).some((p) => /^(?!\{env:)./.test(p.options?.apiKey ?? p.apiKey ?? ""))) {
@@ -113,12 +115,21 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
     },
     checks: list(project.checks, "checks", projectPath!) ?? list(user.checks, "checks", userPath!) ?? [],
     passEnv: list(user.passEnv, "passEnv", userPath!) ?? [],
+    formatters: commands(user.formatters, userPath!),
     model: project.model ?? user.model,
     provider: { ...(user.provider ?? {}) },
     storeSessions: user.storeSessions === true,
     storeHistory: user.storeHistory === true,
     warnings,
   };
+}
+
+function commands(v: unknown, file: string): Record<string, string> {
+  if (v === undefined) return {};
+  if (!v || typeof v !== "object" || Array.isArray(v) || !Object.values(v).every((x) => typeof x === "string" && x.trim())) {
+    throw new Error(tr`${file}: "formatters" muss Dateimuster und Befehle enthalten, z. B. {"*.sql": "sqlfluff fix $FILE"}.`);
+  }
+  return v as Record<string, string>;
 }
 
 function list(v: unknown, name: string, file: string): string[] | undefined {

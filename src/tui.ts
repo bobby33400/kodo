@@ -17,11 +17,24 @@ import { loadPrefs } from "./prefs.ts";
 import type { Suggestion } from "./menu.ts";
 import { TASK_MARK, fmtTokens, type AskInfo, type Task } from "./agent.ts";
 import { clipboardImage, droppedImage, editText, editorCommand } from "./external.ts";
-import { shortEndpoint } from "./dataflow.ts";
+import { fmtBytes, shortEndpoint } from "./dataflow.ts";
+import { errorText } from "./app.ts";
+import { MarkdownStream } from "./markdown.ts";
+import { clean } from "./safety.ts";
 import { activePolicy } from "./policy.ts";
 import { storage } from "./session.ts";
 
 type Key = { name?: string; ctrl?: boolean; meta?: boolean; shift?: boolean; sequence?: string };
+
+interface Aside {
+  question: string;
+  view: Transcript;
+  /** where the question went */
+  flow: string;
+  done: boolean;
+  scroll: number;
+  ac: AbortController;
+}
 
 const ESC = "\x1b[";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -73,6 +86,9 @@ export class Tui {
   private queue: string[] = [];
   private processing = false;
 
+  /** side question (/btw) and its answer, shown above the input box until Esc */
+  private aside: Aside | null = null;
+
   private activityText = "";
   private pasting = false;
   private pasted = "";
@@ -120,6 +136,7 @@ export class Tui {
     this.app.onExit = () => this.stop();
     this.app.agent.opts.ask = (_q, info) => this.ask(info);
     this.app.printStatus = false;
+    this.app.takeWaiting = () => this.takeWaiting();
     this.app.onEditInput = (text) => this.setInput(this.collapse(text));
 
     this.openScreen();
@@ -298,6 +315,14 @@ export class Tui {
       return;
     }
     if (!(key.ctrl && (key.name === "c" || key.name === "d"))) this.quitArmed = 0;
+
+    if (this.aside && !this.pendingAsk && !this.menu && !this.search) {
+      if (key.name === "escape") return this.closeAside();
+      if (key.name === "pageup" || key.name === "pagedown") {
+        this.aside.scroll += key.name === "pageup" ? -4 : 4; // kept in range when drawn
+        return this.scheduleRender();
+      }
+    }
 
     // global keys
     if (key.ctrl && key.name === "c") return this.ctrlC();
@@ -508,6 +533,7 @@ export class Tui {
 
   private ctrlC() {
     if (this.search) return this.endSearch();
+    if (this.aside && !this.pendingAsk) return this.closeAside();
     if (this.pendingAsk && !this.app.busy) return this.endAsk("");
     if (this.app.busy) return this.abort();
     if (this.input) {
@@ -651,12 +677,74 @@ export class Tui {
     if (!text.trim()) return;
     this.history.unshift(text);
     this.setInput("");
+    const question = text.match(/^\s*\/btw\s+(\S[\s\S]*)$/);
+    if (question) return void this.askAside(this.expand(question[1]!.trim()));
+    if (/^\s*\/(clear|new)\b/.test(text)) this.closeAside();
     this.scroll = 0;
     if (this.processing) {
       this.queue.push(text);
       return this.scheduleRender();
     }
     void this.process(text);
+  }
+
+  /** The next message for the model while it works. Commands wait until it is done. */
+  private takeWaiting(): string | undefined {
+    const text = this.queue[0];
+    if (text === undefined || /^\s*[/!]/.test(text)) return undefined;
+    this.queue.shift();
+    this.app.agent.nextMark = this.transcript.end;
+    this.echo(text);
+    return this.expand(text);
+  }
+
+  /** Runs next to whatever the model is doing, so it has its own place on screen. */
+  private async askAside(question: string) {
+    this.aside?.ac.abort();
+    const view = new Transcript();
+    view.onChange = () => this.scheduleRender();
+    const a: Aside = { question, view, flow: "", done: false, scroll: 0, ac: new AbortController() };
+    this.aside = a;
+    this.scheduleRender();
+    const md = new MarkdownStream((s) => view.write(s), true, view);
+    try {
+      await this.app.aside(question, a.ac.signal, {
+        flow: (r) => (a.flow = `↗ ${clean(r.target)} · ${shortEndpoint(r.endpoint)} · ${fmtBytes(r.totalBytes)}`),
+        text: (d) => md.push(clean(d)),
+      });
+      md.flush();
+    } catch (e) {
+      md.flush();
+      if (!a.ac.signal.aborted) view.write(errorText(e, this.app.agent.provider.describeError(e)).trim());
+    }
+    a.done = true;
+    this.scheduleRender();
+  }
+
+  private closeAside() {
+    this.aside?.ac.abort();
+    this.aside = null;
+    this.scheduleRender();
+  }
+
+  private asidePanel(): string[] {
+    const a = this.aside;
+    // the conversation keeps at least three rows
+    const room = Math.min(Math.floor(this.rows / 2), this.rows - this.inputHeight() - this.choiceRows - 6);
+    if (!a || room < 3) return [];
+    const w = this.mainWidth - 4;
+    const bar = (s: string) => `  ${bg(theme.panel)}${padTo(truncate(s, w), w)}${BG0}`;
+    const all = a.view.lines.flatMap((_, i) => a.view.rows(i, w - 4, this.accent)).map((r) => r.trimEnd());
+    while (all.length && !stripAnsi(all.at(-1)!)) all.pop();
+    if (!all.length) all.push(a.done ? "–" : `${fg(theme.faint)}${tr`denkt nach`} …${FG0}`);
+    const height = Math.min(room - 2, all.length);
+    a.scroll = Math.max(0, Math.min(a.scroll, all.length - height));
+    const more = all.length > height ? ` · PgUp/PgDn ${a.scroll + height}/${all.length}` : "";
+    return [
+      bar(` ${fg(theme.teal)}btw${FG0} ${ESC}1m${a.question.replace(/\s+/g, " ")}${ESC}22m`),
+      ...all.slice(a.scroll, a.scroll + height).map((r) => bar(`  ${r}`)),
+      bar(` ${fg(theme.faint)}${tr`Esc schließt`}${more}${a.flow ? ` · ${a.flow}` : ""}${FG0}`),
+    ];
   }
 
   private async process(text: string) {
@@ -815,9 +903,15 @@ export class Tui {
     return this.taskRows(this.mainWidth - 4, MAX_TASK_ROWS).map((r) => `  ${r}`);
   }
 
+  /** what stands between conversation and input box */
+  private get panels(): string[] {
+    const aside = this.asidePanel();
+    return aside.length ? aside : this.taskPanel;
+  }
+
   /** transcript rows = screen minus input box (borders + rows) and status bar */
   private viewportHeight() {
-    return Math.max(3, this.rows - this.inputHeight() - this.choiceRows - this.taskPanel.length - 3);
+    return Math.max(3, this.rows - this.inputHeight() - this.choiceRows - this.panels.length - 3);
   }
 
   private get accent() {
@@ -921,7 +1015,7 @@ export class Tui {
       view.splice(view.length - panel.length, panel.length, ...panel);
     }
     main.push(...view);
-    const panel = this.taskPanel;
+    const panel = this.panels;
     main.push(...panel);
 
     // ---- input box
@@ -965,7 +1059,7 @@ export class Tui {
             : `${fg(theme.faint)}${this.pendingAsk.other}${FG0}`
           : this.search
             ? tr`${fg(theme.faint)}im Verlauf suchen …${FG0}`
-          : `${fg(theme.faint)}${this.app.busy ? tr`nächste Nachricht tippen – wird nach der Antwort gesendet` : tr`Nachricht an kodo …`}${FG0}`;
+          : `${fg(theme.faint)}${this.app.busy ? tr`eingreifen: kodo liest deine Nachricht nach dem laufenden Schritt` : tr`Nachricht an kodo …`}${FG0}`;
       }
       main.push(border("│") + " " + (idx === 0 ? prompt : "  ") + padTo(truncate(text, layout.avail), layout.avail) + " " + border("│"));
     }

@@ -70,12 +70,15 @@ export class FileIndex {
       .filter((x) => x.score >= 0)
       .sort((a, b) => a.score - b.score || a.f.length - b.f.length)
       .slice(0, 50);
+    if (!scored.length) return null;
     return {
       items: scored.map(({ f }) => ({ value: "@" + f, label: f })),
       from: line.length - m[1]!.length - 1,
     };
   }
 }
+
+const tooBig = (path: string, size: number) => tr`<file path="${path}">(zu groß zum Anhängen: ${size} Bytes – bei Bedarf mit read_file in Teilen lesen)</file>`;
 
 /**
  * Attach files mentioned as "@path" to the message. Returns the text to send
@@ -94,16 +97,33 @@ export async function expandMentions(
   const blocks: string[] = [];
   const seen = new Set<string>();
   for (const m of text.matchAll(/(?:^|\s)@([^\s]+)/g)) {
-    const rel = m[1]!.replace(/[.,;:!?)]+$/, "");
-    if (seen.has(rel)) continue;
-    seen.add(rel);
+    const mention = m[1]!.replace(/[.,;:!?)]+$/, "");
+    if (seen.has(mention)) continue;
+    seen.add(mention);
+    let rel = mention;
     try {
-      const abs = await resolveInside(root, rel);
+      let abs = await resolveInside(root, rel);
+      // "@src/app.ts#20-45" (or #L20-L45): only these lines, unless a file is really called that
+      const range = rel.match(/^(.+)#L?(\d+)(?:-L?(\d+))?$/);
+      const lines = range && !(await fs.stat(abs).catch(() => null)) ? { from: Number(range[2]), to: Number(range[3] ?? range[2]) } : null;
+      if (lines) abs = await resolveInside(root, (rel = range![1]!));
       if (await isSensitiveFile(root, abs)) {
         secret.push(rel);
         if (!typed) continue;
       }
       const st = await fs.stat(abs);
+      if (lines) {
+        const all = (await fs.readFile(abs, "utf8")).replace(/\n$/, "").split("\n");
+        const to = Math.min(lines.to, all.length);
+        if (lines.from < 1 || lines.from > to) {
+          missing.push(tr`${mention} (die Datei hat ${all.length} Zeilen)`);
+          continue;
+        }
+        const part = all.slice(lines.from - 1, to).map((l, i) => `${lines.from + i}\t${l}`).join("\n");
+        blocks.push(Buffer.byteLength(part) > MAX_ATTACH_BYTES ? tooBig(rel, part.length) : `<file path="${rel}" lines="${lines.from}-${to}">\n${part}\n</file>`);
+        attached.push(`${rel}#${lines.from}-${to}`);
+        continue;
+      }
       if (st.isFile() && imageType(abs)) {
         images.push(await loadImage(abs));
         attached.push(rel);
@@ -113,14 +133,14 @@ export async function expandMentions(
         const entries = await fs.readdir(abs, { withFileTypes: true });
         blocks.push(`<directory path="${rel}">\n${entries.map((e) => (e.isDirectory() ? e.name + "/" : e.name)).join("\n")}\n</directory>`);
       } else if (st.size > MAX_ATTACH_BYTES) {
-        blocks.push(tr`<file path="${rel}">(zu groß zum Anhängen: ${st.size} Bytes – bei Bedarf mit read_file in Teilen lesen)</file>`);
+        blocks.push(tooBig(rel, st.size));
       } else {
         blocks.push(`<file path="${rel}">\n${await fs.readFile(abs, "utf8")}\n</file>`);
       }
       attached.push(rel);
     } catch (e) {
       if (e instanceof ImageError) throw e;
-      missing.push(rel);
+      missing.push(mention);
     }
   }
   return { text: blocks.length ? `${text}\n\n${blocks.join("\n\n")}` : text, attached, missing, secret, images };

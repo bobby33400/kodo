@@ -36,6 +36,8 @@ export interface CommandContext {
   refreshCommands(): Promise<void>;
   /** commands from .kodo/commands/*.md and skills */
   custom: Command[];
+  /** answer a side question without keeping it */
+  aside(question: string): Promise<void>;
   /** summarize the conversation (abortable with Ctrl+C) */
   compact(): Promise<void>;
   exit(): void;
@@ -158,6 +160,16 @@ export const COMMANDS: Command[] = [
     run: runRewind,
   },
   {
+    name: "btw",
+    get args() {
+      return tr`<frage>`;
+    },
+    get description() {
+      return tr`Zwischenfrage, die nicht in der Unterhaltung landet (auch während kodo arbeitet)`;
+    },
+    run: (ctx, arg) => (arg ? ctx.aside(arg) : void out(c.gray(tr`Beispiel: /btw Warum ist der Test vorhin fehlgeschlagen?\n`))),
+  },
+  {
     name: "setup",
     get description() {
       return tr`Anbieter, API-Key und Modell einrichten`;
@@ -251,6 +263,18 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "redo",
+    get description() {
+      return tr`das letzte /undo wieder rückgängig machen`;
+    },
+    async run(ctx) {
+      if (!ctx.agent.redoAvailable) return void out(c.gray(tr`Es gibt kein /undo, das sich zurücknehmen lässt.\n`));
+      const { restored, conflicts } = await ctx.agent.redo();
+      if (restored.length) out(c.green(tr`↷ Änderungen wieder da: ${restored.join(", ")}\n`));
+      if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+    },
+  },
+  {
     name: "diff",
     get description() {
       return tr`alle noch nicht committeten Änderungen anzeigen (Git)`;
@@ -288,6 +312,22 @@ export const COMMANDS: Command[] = [
       if (arg) ctx.agent.opts.checks = arg === "off" ? [] : [arg];
       const checks = ctx.agent.opts.checks ?? [];
       out(c.gray(checks.length ? tr`Nach Dateiänderungen läuft: ${clean(checks.join(" · "))}\n` : tr`Keine automatische Prüfung. Beispiel: /check npm test\n`));
+    },
+  },
+  {
+    name: "format",
+    args: "[on|off]",
+    get description() {
+      return tr`geänderte Dateien mit dem Formatierer des Projekts formatieren (Prettier, Ruff …)`;
+    },
+    complete: () => [{ value: "on" }, { value: "off" }],
+    run(ctx, arg) {
+      if (arg === "on" || arg === "off") savePrefs({ format: arg === "on" });
+      const own = Object.keys(ctx.agent.opts.formatters ?? {});
+      const state = loadPrefs().format;
+      if (state === true) out(c.gray(tr`Formatierer: an. Unterstützt werden Biome, Prettier, Ruff, Black, gofmt, rustfmt und clang-format, wenn das Projekt sie nutzt.\n`));
+      else out(c.gray(state === undefined && own.length ? tr`Formatierer: nur deine eigenen.\n` : tr`Formatierer: aus. Einschalten mit /format on\n`));
+      if (own.length && state !== false) out(c.gray(tr`Eigene: ${clean(own.join(", "))}\n`));
     },
   },
   {

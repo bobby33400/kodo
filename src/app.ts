@@ -2,7 +2,7 @@ import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
-import { Agent, fmtTokens } from "./agent.ts";
+import { Agent, fmtTokens, type Prepared } from "./agent.ts";
 import type { KodoConfig } from "./config.ts";
 import { saveSession, listSessions, storage, type Session } from "./session.ts";
 import { UnavailableError } from "./agent.ts";
@@ -10,11 +10,12 @@ import { PolicyError } from "./policy.ts";
 import { runCommand, headTail } from "./exec.ts";
 import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
 import { FileIndex, expandMentions, loadImage } from "./files.ts";
-import { fmtBytes } from "./dataflow.ts";
+import { fmtBytes, type FlowRecord } from "./dataflow.ts";
+import { clean } from "./safety.ts";
 import { loadSkills, originText, skillText, type Skill } from "./skills.ts";
 import type { SuggestionResult } from "./menu.ts";
 import { MarkdownStream } from "./markdown.ts";
-import { c, out, section, hasActivityBar, toolLabel } from "./ui.ts";
+import { c, out, section, hasActivityBar, toolLabel, flowLine } from "./ui.ts";
 
 const KODO_HOME = process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo");
 const HISTORY_FILE = nodePath.join(KODO_HOME, "history");
@@ -68,9 +69,11 @@ export class App {
         }
       },
       compact: () => this.compact(),
+      aside: (question) => this.asideInline(question),
       exit: () => this.onExit(),
     };
     this.ctx = ctx;
+    agent.waiting = () => this.nextWaiting();
     void ctx.refreshSessions();
     void this.refreshCommands();
   }
@@ -91,8 +94,7 @@ export class App {
   }
 
   suggestions(line: string): SuggestionResult | null {
-    if (this.busy) return null;
-    return commandSuggestions(this.ctx, line) ?? this.files.suggest(line);
+    return (this.busy ? null : commandSuggestions(this.ctx, line)) ?? this.files.suggest(line);
   }
 
   toggleMode() {
@@ -148,27 +150,70 @@ export class App {
     this.onChange();
   }
 
+  /** Load what a message mentions, and tell the user what goes along. */
+  private async prepare(text: string, typed: boolean, skill?: Skill): Promise<Prepared> {
+    const expanded = await expandMentions(this.root, text, typed);
+    let message = expanded.text;
+    const images = [...expanded.images];
+    for (const [token, file] of this.pictures) if (text.includes(token)) images.push(await loadImage(file));
+    if (images.length) out(c.gray(tr`🖼 ${images.map((i) => i.name).join(", ")}\n`));
+    if (skill) {
+      const instructions = await skillText(skill, text);
+      message = `${instructions}\n\n${expanded.text || tr`Führe diesen Skill jetzt aus.`}`;
+      out(c.gray(`◇ Skill ${skill.name} (${originText(skill)}) · ${fmtBytes(Buffer.byteLength(instructions))}\n`));
+    }
+    if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
+    if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
+    if (expanded.secret.length) {
+      const names = expanded.secret.join(", ");
+      out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${this.agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
+    }
+    return { typed: text, text: message, images };
+  }
+
+  /** first message waiting while the model works; the full-screen view fills this in */
+  takeWaiting: () => string | undefined = () => undefined;
+
+  private async nextWaiting(): Promise<Prepared | null> {
+    for (let raw; (raw = this.takeWaiting()?.trim()) !== undefined; ) {
+      if (!raw) continue;
+      void appendHistory(raw);
+      try {
+        return await this.prepare(raw, true);
+      } catch (e) {
+        out(errorText(e));
+      }
+    }
+    return null;
+  }
+
+  /** /btw: a side question; `view` gets the answer as it arrives. */
+  async aside(question: string, signal: AbortSignal, view: { flow(r: FlowRecord): void; text(delta: string): void }) {
+    const { text } = await expandMentions(this.root, question);
+    await this.agent.aside(text, signal, view);
+  }
+
+  /** The same in the line-by-line view, where nothing else can run meanwhile. */
+  private async asideInline(question: string) {
+    const signal = this.begin();
+    const md = new MarkdownStream(out);
+    try {
+      await this.aside(question, signal, { flow: flowLine, text: (d) => md.push(clean(d)) });
+    } catch (e) {
+      if (!signal.aborted) throw e;
+    } finally {
+      md.flush();
+      out("\n");
+      this.end();
+    }
+  }
+
   /** `skill` goes in front of the message as it is; "@" in it is not a file. */
   async send(text: string, typed = true, skill?: Skill) {
     const signal = this.begin();
     const agent = this.agent;
     try {
-      const expanded = await expandMentions(this.root, text, typed);
-      let message = expanded.text;
-      const images = [...expanded.images];
-      for (const [token, file] of this.pictures) if (text.includes(token)) images.push(await loadImage(file));
-      if (images.length) out(c.gray(tr`🖼 ${images.map((i) => i.name).join(", ")}\n`));
-      if (skill) {
-        const instructions = await skillText(skill, text);
-        message = `${instructions}\n\n${expanded.text || tr`Führe diesen Skill jetzt aus.`}`;
-        out(c.gray(`◇ Skill ${skill.name} (${originText(skill)}) · ${fmtBytes(Buffer.byteLength(instructions))}\n`));
-      }
-      if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
-      if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
-      if (expanded.secret.length) {
-        const names = expanded.secret.join(", ");
-        out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
-      }
+      const { text: message, images } = await this.prepare(text, typed, skill);
       if (!agent.session.title) agent.session.title = (skill ? `/${skill.name} ${text}` : text).trim().slice(0, 60).replace(/\s+/g, " ");
       await agent.run(message, signal, { typed: this.raw ?? text, images });
     } catch (e) {

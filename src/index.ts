@@ -127,6 +127,7 @@ async function main() {
     checks: config.checks,
     hiddenEnv: [...keyVariables(config), ...(policy?.providers.flatMap((p) => p.apiKeyEnv ?? []) ?? [])],
     passEnv: config.passEnv,
+    formatters: config.formatters,
   };
   const showWarnings = () => warnings.forEach((w) => out(c.yellow(`⚠ ${w}\n`)));
 

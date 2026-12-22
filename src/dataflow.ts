@@ -16,7 +16,7 @@ export interface FlowItem {
 
 export interface FlowRecord {
   time: Date;
-  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht";
+  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage";
   /** false: the request failed; its content counts as not delivered and is listed again next time */
   delivered: boolean;
   /** provider name, e.g. "Firmen-KI" */
@@ -34,7 +34,7 @@ const baseName = (p: string) => p.split("/").at(-1)!;
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
 export function purposeText(p: FlowRecord["purpose"]): string {
-  return p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : tr`Commit-Nachricht`;
+  return p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
 }
 
 export function fmtBytes(n: number): string {
@@ -119,8 +119,8 @@ function textItems(text: string): FlowItem[] {
     items.push({ label: `Skill ${name}`, bytes: bytes(body) });
     return "";
   });
-  rest = rest.replace(/<file path="([^"]+)">\n?([\s\S]*?)\n?<\/file>/g, (_m, path: string, body: string) => {
-    items.push({ label: tr`Datei ${path}`, bytes: bytes(body), short: baseName(path) });
+  rest = rest.replace(/<file path="([^"]+)"(?: lines="([\d-]+)")?>\n?([\s\S]*?)\n?<\/file>/g, (_m, path: string, lines: string | undefined, body: string) => {
+    items.push({ label: lines ? tr`Datei ${path}, Zeile ${lines}` : tr`Datei ${path}`, bytes: bytes(body), short: baseName(path) + (lines ? `#${lines}` : "") });
     return "";
   });
   rest = rest.replace(/<directory path="([^"]+)">([\s\S]*?)<\/directory>/g, (_m, path: string, body: string) => {
@@ -140,6 +140,7 @@ function textItems(text: string): FlowItem[] {
   else if (starts("Fasse die bisherige Unterhaltung", "Summarize the conversation so far")) label = tr`Auftrag: Verlauf zusammenfassen`;
   else if (starts("[Automatische Prüfung", "[The automatic check")) label = tr`Prüfergebnis`;
   else if (starts("Schreibe eine Commit-Nachricht", "Write a commit message")) label = tr`Git-Diff für die Commit-Nachricht`;
+  else if (starts("[Zwischenfrage:", "[Side question:")) label = tr`Zwischenfrage`;
   else if (starts("[Hinweis von kodo", "[Note from kodo")) label = tr`Hinweis von kodo`;
   items.unshift({ label, bytes: bytes(rest) });
   return items;
