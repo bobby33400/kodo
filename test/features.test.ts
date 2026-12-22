@@ -7,6 +7,8 @@ import { ALL_TOOLS } from "../src/tools.ts";
 import { App } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { diffLines } from "../src/diff.ts";
+import { Transcript } from "../src/transcript.ts";
+import { getSink, setSink } from "../src/ui.ts";
 
 test("Enter alone never approves; always covers only the same command", async () => {
   const root = await project();
@@ -182,4 +184,28 @@ test("custom commands from Markdown files", async () => {
   assert.match(sent, /Prüfe src\/\$&\.ts/);
   assert.match(sent, /Mine: hallo/);
   assert.doesNotMatch(sent, /geheim/);
+});
+
+test("/clear empties conversation, screen, waiting shell output and remembered approvals", async () => {
+  const root = await project();
+  const a = agent(root, [call("write_file", { path: "a.txt", content: "x" }), say("alte Antwort"), say()], { autoApprove: false, ask: async () => "i" });
+  const x = new App(a, root, {});
+  const T = new Transcript();
+  const old = getSink();
+  setSink(T);
+  await x.send("alte Frage");
+  await x.shell("echo ALTE-AUSGABE");
+  assert.ok(!T.empty);
+  await x.command("/clear");
+  assert.ok(T.empty);
+  assert.equal(a.messages.length, 0);
+  await x.send("neu");
+  const last = JSON.stringify((a.provider as any).seen.at(-1).messages);
+  assert.doesNotMatch(last, /alte|ALTE/);
+  assert.match(last, /neu/);
+  assert.equal((a as any).alwaysAllow.size, 0);
+  assert.deepEqual((await a.undo()).restored, ["a.txt"]); // file changes can still be undone
+  setSink(old);
+  assert.equal(x.suggestions("/cl")!.items[0]!.value, "/clear");
+  assert.equal(x.suggestions("/new")!.items[0]!.value, "/clear");
 });

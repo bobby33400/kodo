@@ -214,6 +214,8 @@ export class Agent {
     this.contextTokens = 0;
     this.systemPart = {};
     this.alwaysAllow.clear();
+    // output of "!" commands waiting for the next message belongs to the old conversation
+    this.pending = [];
   }
 
   /**

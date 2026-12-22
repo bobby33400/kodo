@@ -546,8 +546,8 @@ export const en: Record<string, string> = {
     "maximum, slow",
   "neue Sitzung":
     "new session",
-  "neue Sitzung beginnen":
-    "start a new session",
+  "Verlauf und Bildschirm leeren, neue Sitzung beginnen":
+    "clear the conversation and the screen, start a new session",
   "nichts":
     "nothing",
   "nächste Nachricht tippen – wird nach der Antwort gesendet":

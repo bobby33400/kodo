@@ -71,6 +71,8 @@ export interface Sink {
   block?(b: Block): void;
   /** result of the latest tool call */
   result?(r: ResultView): void;
+  /** remove everything shown so far */
+  clear?(): void;
 }
 
 /** plain terminal output in the colors of the active theme */
@@ -86,6 +88,12 @@ export function getSink(): Sink {
 }
 
 export const out = (s: string) => sink.write(s);
+/** Empty the screen. Returns true if the full-screen view did it. */
+export function clearScreen(): boolean {
+  if (sink.clear) return sink.clear(), true;
+  if (tty) process.stdout.write("\x1b[2J\x1b[H"); // scrollback stays
+  return false;
+}
 export const section = (kind: Section) => sink.section?.(kind);
 export const activity = (text: string) => sink.activity?.(text);
 /** true when a status bar shows activity (then progress lines are not printed) */

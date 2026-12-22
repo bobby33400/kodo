@@ -214,7 +214,7 @@ Tippe `/` für das Menü. Übersicht:
 | Befehl | Wirkung |
 |---|---|
 | `/help` | alle Befehle und Tastenkürzel |
-| `/new` | neue Sitzung |
+| `/clear` (oder `/new`) | Verlauf und Bildschirm leeren, neue Sitzung |
 | `/sessions`, `/load <id>` | gespeicherte Sitzungen anzeigen / fortsetzen |
 | `/plan`, `/build` | Modus wechseln (oder Tab bei leerer Zeile) |
 | `/model <modell>` | Modell wechseln, auch `anbieter/modell`; mit Konfiguration nur die dort eingetragenen |

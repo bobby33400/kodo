@@ -11,7 +11,7 @@ import { newSession, saveSession, loadSession, storage, storageOffHint, type Ses
 import { activePolicy } from "./policy.ts";
 import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
-import { c, modeLabel, out } from "./ui.ts";
+import { c, clearScreen, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit } from "./git.ts";
 
@@ -62,17 +62,18 @@ export const COMMANDS: Command[] = [
     run: (ctx) => printHelp(ctx.custom),
   },
   {
-    name: "new",
-    aliases: ["clear"],
+    name: "clear",
+    aliases: ["new"],
     get description() {
-      return tr`neue Sitzung beginnen`;
+      return tr`Verlauf und Bildschirm leeren, neue Sitzung beginnen`;
     },
     async run(ctx) {
       await saveSession(ctx.agent.session);
       ctx.agent.session = newSession(ctx.root, ctx.agent.opts.model);
       ctx.agent.reset();
       await ctx.refreshSessions();
-      out(c.gray(tr`Neue Sitzung gestartet.\n`));
+      // the full-screen view goes back to its start screen; nothing more to say there
+      if (!clearScreen()) out(c.gray(tr`Neue Sitzung gestartet.\n`));
     },
   },
   {

@@ -171,6 +171,16 @@ export class Transcript implements Sink {
     return rows[Math.min(hit.nth, rows.length - 1)] ?? 0;
   }
 
+  clear() {
+    this.lines = [""];
+    this.kinds = ["plain"];
+    this.blocks = [];
+    this.kind = "plain";
+    this.sgr = "";
+    this.cache.clear();
+    this.onChange();
+  }
+
   clearCache() {
     this.cache.clear();
   }
