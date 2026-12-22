@@ -88,6 +88,12 @@ npm link        # stellt den Befehl `kodo` bereit; er nutzt direkt diesen Ordner
 
 Beim ersten Start führt kodo durch die Einrichtung: Server, API-Key (verdeckt), Modell. Es testet die Verbindung und speichert in `~/.kodo/config.json`, nur für dich lesbar. Später erneut: `/setup` oder `kodo setup`.
 
+Die `config.json` von Hand bearbeiten (Mac, nach der Einrichtung):
+
+```bash
+open -e ~/.kodo/config.json
+```
+
 Ohne Einrichtung geht es auch mit Umgebungsvariablen, eine reicht:
 
 ```bash

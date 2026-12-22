@@ -37,6 +37,14 @@ kodo setup
 
 Der Key ist beim Eintippen verdeckt und steht danach in `~/.kodo/config.json`, die nur du lesen kannst. Teile ihn mit niemandem, auch nicht im Chat.
 
+**Einstellungen von Hand ändern:** Nach der Einrichtung öffnest du die `config.json` auf dem Mac so:
+
+```bash
+open -e ~/.kodo/config.json
+```
+
+Speichern und KODO neu starten, dann gelten die Änderungen.
+
 ### 3. Loslegen
 
 ```bash
