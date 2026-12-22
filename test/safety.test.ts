@@ -138,3 +138,29 @@ test("control characters cannot disguise what is being approved", async () => {
   await agent(root, [call("bash", { command: long }), say()], { autoApprove: false, ask: async () => "n" }).run("x", never());
   assert.match(screen, /END-OF-COMMAND/); // the whole command is visible before the answer
 });
+
+test("an aborted answer is marked and its unfinished tool calls never run; a cut connection is noticed", async () => {
+  const root = await project();
+  let mode = "hang";
+  const s = await server((q, r) => {
+    q.resume();
+    r.writeHead(200, { "content-type": "text/event-stream" });
+    const send = (delta: object) => r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+    send({ content: "Anfang" });
+    send({ tool_calls: [{ index: 0, id: "x", function: { name: "bash", arguments: '{"command":"touch ran"}' } }] });
+    if (mode === "cut") r.end();
+  });
+  const p = new OpenAIProvider({ baseURL: s.url + "/v1", apiKey: "k" });
+  const a = agent(root, [], { provider: p });
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 300);
+  resetScreen();
+  await a.run("x", ac.signal);
+  assert.match(screen, /abgebrochen/);
+  assert.equal(await read(root, "ran"), null);
+  assert.deepEqual((a.messages.at(-1)!.content as any[]).map((b) => b.type), ["text"]);
+  mode = "cut";
+  await assert.rejects(agent(root, [], { provider: p }).run("x", never()), /mitten in der Antwort/);
+  assert.equal(await read(root, "ran"), null);
+  s.close();
+});

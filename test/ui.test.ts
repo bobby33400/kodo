@@ -168,3 +168,21 @@ test("switching the language changes menus right away; both command names work",
   setLanguage("de");
   assert.ok(commandSuggestions(ctx, "/daten")!.items[0]!.value === "/datenfluss");
 });
+
+test("no German text is left untranslated in the code", () => {
+  const words = (t: string) => t.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? [];
+  const english = new Set([...Object.values(en), ...(fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /tools|skills/.test(f)).map((f) => fs.readFileSync(`src/${f}`, "utf8").match(/description: "[^"]*"/g)?.join(" ") ?? "")].flatMap(words));
+  const german = new Set([...Object.keys(en).flatMap(words), "bricht", "abbricht", "beenden", "öffnen"].filter((w) => !english.has(w)));
+  const allowed = /^(Antwort|Zusammenfassung|Commit-Nachricht|Deutsch|datenfluss|richtlinie|sprache|firma|Fasse die bisherige|Schreibe eine Commit|\[Zusammenfassung der|\[Automatische|\[Hinweis|nein|immer|--|\.cache)/;
+  const left: string[] = [];
+  for (const f of (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && f !== "en.ts" && f !== "highlight.ts")) {
+    const src = ts.createSourceFile(f, fs.readFileSync(`src/${f}`, "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (n: ts.Node) => {
+      const text = ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) ? n.text : ts.isTemplateExpression(n) ? [n.head.text, ...n.templateSpans.map((s) => s.literal.text)].join(" ") : "";
+      if (text && !ts.isTaggedTemplateExpression(n.parent) && !ts.isImportDeclaration(n.parent) && words(text).some((w) => german.has(w)) && !allowed.test(text)) left.push(`${f}: ${text.slice(0, 60)}`);
+      ts.forEachChild(n, visit);
+    };
+    visit(src);
+  }
+  assert.deepEqual(left, []);
+});

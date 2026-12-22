@@ -72,6 +72,11 @@ export class Tui {
 
   private activityText = "";
   private pasting = false;
+  private pasted = "";
+  /** long pastes: placeholder shown in the input box -> full text */
+  private pastes = new Map<string, string>();
+  /** first Ctrl+C of two that quit kodo */
+  private quitArmed = 0;
   private spinner = 0;
   private spinnerTimer: NodeJS.Timeout | null = null;
   private prevFrame: string[] = [];
@@ -219,21 +224,27 @@ export class Tui {
       }
       this.typingOn = false;
     }
-    if (key.name === "paste-start") return void (this.pasting = true);
+    if (key.name === "paste-start") {
+      this.pasting = true;
+      this.pasted = "";
+      return;
+    }
     if (key.name === "paste-end") {
       this.pasting = false;
-      return this.afterEdit();
+      return this.insert(this.search ? this.pasted.split("\n")[0]! : this.collapse(this.pasted));
     }
     if (this.pasting) {
-      if (key.name === "return" || key.name === "enter") this.insert("\n");
-      else if (str && !key.ctrl) this.insert(str.replace(/\r/g, "\n"));
-      return; // menu and render update after paste-end
+      if (key.name === "return" || key.name === "enter") this.pasted += "\n";
+      else if (key.name === "tab") this.pasted += "\t";
+      else if (str && !key.ctrl) this.pasted += str.replace(/\r/g, "\n");
+      return;
     }
+    if (!(key.ctrl && (key.name === "c" || key.name === "d"))) this.quitArmed = 0;
 
     // global keys
     if (key.ctrl && key.name === "c") return this.ctrlC();
     if (key.ctrl && key.name === "d") {
-      if (!this.input && !this.app.busy) this.stop();
+      if (!this.input && !this.app.busy) this.quit();
       return;
     }
     if (key.ctrl && key.name === "l") {
@@ -297,7 +308,9 @@ export class Tui {
       case "backspace":
         if (key.meta || key.ctrl) return this.deleteWordBack();
         if (this.cursor > 0) {
-          const prev = prevCharLen(this.input, this.cursor);
+          // a placeholder goes as a whole
+          const token = [...this.pastes.keys()].find((k) => this.input.slice(0, this.cursor).endsWith(k));
+          const prev = token?.length ?? prevCharLen(this.input, this.cursor);
           this.input = this.input.slice(0, this.cursor - prev) + this.input.slice(this.cursor);
           this.cursor -= prev;
         }
@@ -423,12 +436,46 @@ export class Tui {
   private ctrlC() {
     if (this.search) return this.endSearch();
     if (this.app.busy || this.pendingAsk) return this.abort();
-    if (this.input) return this.setInput("");
-    this.stop();
+    if (this.input) {
+      this.history.unshift(this.input); // ↑ brings the draft back
+      return this.setInput("");
+    }
+    this.quit();
+  }
+
+  /** With a conversation on screen, quitting takes a second key press. */
+  private quit() {
+    if (!this.app.agent.messages.length || Date.now() - this.quitArmed < 3000) return this.stop();
+    this.quitArmed = Date.now();
+    this.scheduleRender();
+    setTimeout(() => this.scheduleRender(), 3050).unref();
+  }
+
+  /** Long pasted text is shown as "[Einfügung 1: 300 Zeilen]" and sent in full. */
+  private collapse(text: string): string {
+    const lines = text.replace(/\n$/, "").split("\n").length;
+    if (lines <= 8 && text.length <= 1500) return text;
+    const known = [...this.pastes].find(([, full]) => full === text);
+    if (known) return known[0];
+    const n = this.pastes.size + 1;
+    const token = lines > 1 ? tr`[Einfügung ${n}: ${lines} Zeilen]` : tr`[Einfügung ${n}: ${text.length} Zeichen]`;
+    this.pastes.set(token, text);
+    return token;
+  }
+
+  private expand(text: string): string {
+    return text.replace(/\[[^\[\]\n]{1,60}\]/g, (token) => this.pastes.get(token) ?? token);
   }
 
   private abort() {
     if (this.pendingAsk) this.endAsk("n");
+    // messages that were waiting go back into the input box instead of getting lost
+    if (this.queue.length) {
+      const n = this.queue.length;
+      this.setInput([...this.queue, this.input].filter((t) => t.trim()).join("\n\n"));
+      this.transcript.section("plain");
+      this.transcript.write(c.gray(tr`\n↶ ${n} wartende Nachricht(en) zurück im Eingabefeld\n`));
+    }
     this.queue = [];
     this.app.abort();
     this.scheduleRender();
@@ -437,7 +484,7 @@ export class Tui {
   private insert(text: string) {
     this.input = this.input.slice(0, this.cursor) + text + this.input.slice(this.cursor);
     this.cursor += text.length;
-    if (!this.pasting) this.afterEdit();
+    this.afterEdit();
   }
 
   private deleteWordBack() {
@@ -520,7 +567,7 @@ export class Tui {
       // Enter only counts after choosing or typing an answer
       if (!text.trim() && !choice) return;
       this.transcript.write(c.gray(`  ↳ ${text.trim() || choice!.text}\n`));
-      return this.endAsk(text.trim() ? text : choice!.key);
+      return this.endAsk(text.trim() ? this.expand(text) : choice!.key);
     }
     if (!text.trim()) return;
     this.history.unshift(text);
@@ -539,7 +586,7 @@ export class Tui {
     while (next !== undefined && !this.stopped) {
       this.busySince = 0;
       this.echo(next);
-      await this.app.handleInput(next);
+      await this.app.handleInput(this.expand(next));
       next = this.queue.shift();
     }
     this.processing = false;
@@ -676,7 +723,7 @@ export class Tui {
     const keys = [
       key("/", tr`Befehle`) + key("@", tr`Datei anhängen`),
       key("!", tr`Shell-Befehl`) + key("Tab", tr`Plan ↔ Build`),
-      key("↑", tr`frühere Eingaben`) + key("Esc", "abbrechen"),
+      key("↑", tr`frühere Eingaben`) + key("Esc", tr`abbrechen`),
     ];
     const tip = tr`${fg(theme.faint)}Tipp: /init legt eine AGENTS.md für dieses Projekt an${FG0}`;
     const slogan = tr`${fg(theme.muted)}dein Coding-Agent im Terminal${FG0}`;
@@ -808,12 +855,15 @@ export class Tui {
     if (this.pendingAsk) left = tr`${fg(theme.coral)}●${FG0} wartet auf deine Freigabe`;
     else if (this.app.busy) {
       const time = this.busySince ? ` ${fg(theme.faint)}${duration(Date.now() - this.busySince)}${FG0}` : "";
-      left = `${fg(acc)}${SPINNER[this.spinner]}${FG0} ${this.activityText || tr`arbeitet`}${time} ${fg(theme.faint)}· Esc bricht ab${FG0}`;
+      left = `${fg(acc)}${SPINNER[this.spinner]}${FG0} ${this.activityText || tr`arbeitet`}${time} ${fg(theme.faint)}· ${tr`Esc bricht ab`}${FG0}`;
     } else {
       const took = this.lastTook >= 1000 ? ` · ${duration(this.lastTook)}` : "";
       const keys = this.transcript.empty ? "" : tr` · ⌃O Details ${this.transcript.expanded ? tr`zu` : tr`auf`} · ⌃F suchen · ⌃P/⌃N Nachrichten`;
       left = [tr`● bereit${took}${keys}`, tr`● bereit${took}`].find((t) => displayWidth(t) <= room) ?? "●";
       left = `${fg(theme.faint)}${left}${FG0}`;
+    }
+    if (this.quitArmed && Date.now() - this.quitArmed < 3000) {
+      left = `${fg(theme.amber)}${tr`Nochmal Strg+C beendet kodo`}${storage.sessions ? "" : tr` – die Unterhaltung wird nicht gespeichert`}${FG0}`;
     }
     left = truncate(left, Math.max(4, room));
     const space = mainW - 2 - displayWidth(left) - displayWidth(right);
@@ -852,7 +902,7 @@ export class Tui {
 
   private costLabel(): string {
     const usd = this.app.agent.costUsd();
-    return usd === null ? "" : `${fg(theme.faint)}  ·  $${usd.toFixed(usd < 1 ? 3 : 2)}${FG0}`;
+    return !usd ? "" : `${fg(theme.faint)}  ·  $${usd.toFixed(usd < 1 ? 3 : 2)}${FG0}`;
   }
 
   /** Right-hand panel with session details (wide terminals only). */
@@ -881,7 +931,7 @@ export class Tui {
     head(tr`MODUS`);
     lines.push(
       agent.mode === "plan"
-        ? `${fg(theme.violet)}● plan${FG0} ${fg(theme.faint)}nur lesen${FG0}`
+        ? `${fg(theme.violet)}● plan${FG0} ${fg(theme.faint)}${tr`nur lesen`}${FG0}`
         : tr`${fg(theme.amber)}● build${FG0} ${fg(theme.faint)}ändern & ausführen${FG0}`,
     );
     gap();

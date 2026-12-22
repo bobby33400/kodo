@@ -136,6 +136,12 @@ export class OpenAIProvider implements Provider {
       if (choice.finish_reason) finish = choice.finish_reason;
     }
 
+    if (!finish && !signal.aborted) {
+      // the connection ended early; half a tool call must not run
+      if (calls.length || !text) throw new Error(tr`Die Verbindung brach mitten in der Antwort ab.`);
+      ui.notice(tr`⚠ Die Verbindung endete vorzeitig, die Antwort ist vielleicht unvollständig.`);
+    }
+
     const content: ContentBlock[] = [];
     if (text) content.push({ type: "text", text, citations: null } as ContentBlock);
     calls.filter(Boolean).forEach((call, i) => {

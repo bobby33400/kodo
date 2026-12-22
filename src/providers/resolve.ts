@@ -107,7 +107,7 @@ export function providerNames(cfg: KodoConfig): string[] {
 /** Suggestions for /model: only allowed models if the config defines providers. */
 export function modelChoices(cfg: KodoConfig): { value: string; hint: string }[] {
   const policy = activePolicy();
-  if (policy) return policy.providers.flatMap((p) => p.models.map((m) => ({ value: `${p.id}/${m}`, hint: `${p.name} · freigegeben` })));
+  if (policy) return policy.providers.flatMap((p) => p.models.map((m) => ({ value: `${p.id}/${m}`, hint: tr`${p.name} · freigegeben` })));
   if (isRestricted(cfg)) return allowedModels(cfg).map((a) => ({ value: `${a.provider}/${a.model}`, hint: a.label }));
   return CLAUDE_MODELS.map((m) => ({ value: m, hint: "Claude" }));
 }

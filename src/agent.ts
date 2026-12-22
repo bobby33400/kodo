@@ -673,6 +673,14 @@ Date: ${new Date().toISOString().slice(0, 10)}
       this.contextTokens = u.input + u.cacheRead + u.cacheWrite + u.output;
       this.contextEstimated = false;
 
+      // some providers end the stream quietly when aborted: keep the text, drop unfinished tool calls
+      if (signal.aborted) {
+        const text = message.content.filter((b) => b.type === "text");
+        if (text.length) this.messages.push({ role: "assistant", content: text });
+        out(c.yellow(tr`\n⏹ abgebrochen – die Antwort ist unvollständig\n`));
+        return;
+      }
+
       if (message.stopReason === "refusal") {
         out(c.red(tr`\n✖ Das Modell hat diese Anfrage abgelehnt.\n`));
         // The refused turn is not added to history, so the user can rephrase.

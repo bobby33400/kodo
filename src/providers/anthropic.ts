@@ -82,7 +82,7 @@ export class AnthropicProvider implements Provider {
   }
 
   isRetryable(err: unknown) {
-    return !(err instanceof Anthropic.APIError);
+    return !(err instanceof Anthropic.APIError) && !isMissingLogin(err);
   }
 
   contextLimit(model: string): number | null {
@@ -106,8 +106,7 @@ export class AnthropicProvider implements Provider {
   }
 
   describeError(e: unknown): string | null {
-    const noCredentials = e instanceof Error && e.message.includes("Could not resolve authentication method");
-    if (e instanceof Anthropic.AuthenticationError || noCredentials) {
+    if (e instanceof Anthropic.AuthenticationError || isMissingLogin(e)) {
       return tr`Nicht angemeldet: ANTHROPIC_API_KEY setzen oder \`ant auth login\` ausführen.`;
     }
     if (e instanceof Anthropic.RateLimitError) return tr`Rate-Limit erreicht – kurz warten und erneut versuchen.`;
@@ -116,3 +115,5 @@ export class AnthropicProvider implements Provider {
     return null;
   }
 }
+
+const isMissingLogin = (e: unknown) => e instanceof Error && e.message.includes("Could not resolve authentication method");

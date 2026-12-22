@@ -61,7 +61,7 @@ export function describeFlow(args: {
   let answers = 0;
   let answerBytes = 0;
   if (args.includeSystem) {
-    const rules = args.ruleFiles.length ? ` inkl. ${args.ruleFiles.join(", ")}` : "";
+    const rules = args.ruleFiles.length ? tr` inkl. ${args.ruleFiles.join(", ")}` : "";
     items.push({ label: tr`Systemprompt (Arbeitsordner, Plattform${rules})`, bytes: bytes(args.system), short: tr`Systemprompt` });
   }
 
