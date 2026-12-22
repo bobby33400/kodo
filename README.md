@@ -36,46 +36,31 @@ Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
 - **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`
-- **Berechtigungen:** vor jedem Schreib- oder Shell-Aufruf wird gefragt – `j` für ja, `i` für immer (gilt für die Sitzung), `n` für nein, oder Feedback eintippen, das dann ans Modell geht. Edits zeigen vorher einen kleinen Diff.
+- **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `j` ja, `i` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
+- **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
+- **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
+- **Eigene Befehle** als Markdown-Dateien, siehe unten.
 - **Befehlsmenü:** Tippt man `/`, erscheint eine Liste aller Befehle mit Beschreibung. Sie filtert beim Tippen; ↑/↓ wählen, Tab vervollständigt, Enter übernimmt bzw. führt aus, Esc schließt. Auch Argumente haben Vorschläge (Modelle bei `/model`, Anbieter bei `/provider`, Sitzungen bei `/load` …).
 - **`@datei`** hängt eine Datei an die Nachricht an, mit Vorschlägen aus dem Projekt beim Tippen (`@` + Teil des Namens). `@ordner` hängt die Ordnerliste an.
 - **`!befehl`** führt einen Shell-Befehl direkt aus (z. B. `!npm test`); die Ausgabe geht mit der nächsten Nachricht an das Modell.
-- **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig (auch neu angelegte Dateien). Änderungen durch Shell-Befehle sind davon nicht erfasst.
+- **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig, in Git-Projekten auch die von Shell-Befehlen (außer an Dateien, die `.gitignore` ausschließt). Hast du eine Datei danach selbst geändert, bleibt sie unangetastet; `/undo force` überschreibt sie.
 - **Eingabeverlauf** mit ↑/↓, auch über Neustarts hinweg (`~/.kodo/history`).
 - **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`.
 - **Projektregeln:** `AGENTS.md`, `CLAUDE.md` oder `KODO.md` im Projektordner werden automatisch in den System-Prompt geladen.
 - **Sitzungen** lassen sich speichern und fortsetzen (`kodo -c`, `/sessions`, `/load <id>`) – nur wenn in `~/.kodo/config.json` `"storeSessions": true` gesetzt ist (Standard: aus, siehe unten).
 - **Kostenanzeige** nach jeder Antwort (Tokens, Cache-Treffer, ≈ $)
 - **Strg+C** bricht die laufende Antwort ab; die Unterhaltung bleibt dabei gültig.
-- Pfade sind auf den Projektordner beschränkt.
+- Datei-Tools sind auf den Projektordner beschränkt, auch über Verknüpfungen (Symlinks) hinweg. Suche und `@`-Vorschläge beachten `.gitignore`.
 - **Effort** (`-e`, `/effort`) gilt für alle Anbieter. Bei Claude ist `high` Standard. Bei OpenAI und kompatiblen Servern (z. B. Firmen-KI) wird `reasoning_effort` nur geschickt, wenn du eine Stufe wählst – sonst gilt die Voreinstellung des Servers. Kennt ein Server eine Stufe nicht, geht kodo automatisch eine Stufe tiefer (`max` → `xhigh` → `high`); kennt er den Parameter gar nicht, lässt kodo ihn für den Rest der Sitzung weg und sagt Bescheid.
-- Nur bei Claude: Prompt-Caching, Denkprozess-Anzeige und serverseitiger Fallback bei Ablehnungen. Server, die Reasoning-Text streamen (DeepSeek, OpenRouter, Ollama), zeigen ihn grau an.
+- Nur bei Claude: Prompt-Caching und Denkprozess-Anzeige. Server, die Reasoning-Text streamen (DeepSeek, OpenRouter, Ollama), zeigen ihn grau an.
 - Sitzungen lassen sich zwischen Anbietern weiterführen (`kodo -c -p openai`).
 
 ## Installation
 
-### Per Homebrew
-
-```bash
-brew install bobby33400/kodo/kodo
-```
-
-Das Release-Paket enthält den kompilierten Code samt Abhängigkeiten; bei der Installation wird nichts nachgeladen. Einzige Voraussetzung ist Node (installiert Homebrew automatisch mit).
-
-**Neue Version lokal bauen und installieren** (nach Änderungen am Code):
-
-```bash
-npm run release:local
-```
-
-Das baut kodo, packt es nach `../release/kodo-<version>.tgz` und installiert es über den lokalen Tap `bobby33400/kodo` neu. Die Formel-Vorlage liegt in `packaging/homebrew/kodo.rb`.
-
-### Für die Entwicklung
-
 ```bash
 cd kodo
 npm install
-npm start       # startet direkt aus src/ (ohne Build)
+npm link        # stellt den Befehl `kodo` bereit; er nutzt direkt diesen Ordner
 ```
 
 Anbieter einrichten – einer reicht:
@@ -120,7 +105,39 @@ Für OpenAI-kompatible Server mit eigener Adresse (wie Firmen-KI) gibt es eine K
 - Wechseln: `kodo -m firma/modell-a`, `kodo -p firma`, oder in der Sitzung `/provider firma`. `/provider` ohne Argument listet alle Anbieter.
 - Felder wie `$schema` oder `npm` aus opencode werden ignoriert.
 
+## Befehlsregeln, Prüfungen und eigene Befehle
+
+In `~/.kodo/config.json`:
+
+```json
+{
+  "permissions": {
+    "allow": ["npm test *", "git status", "git diff *"],
+    "deny": ["rm -rf *", "git push *"]
+  },
+  "checks": ["npm test"],
+  "passEnv": ["GITHUB_TOKEN"]
+}
+```
+
+- **`allow`** läuft ohne Rückfrage. `*` steht für beliebigen Text, `"npm test *"` passt auch auf `npm test`. Bei verketteten Befehlen muss jeder Teil erlaubt sein; Befehle mit Umleitung, `$(…)`, `&` u. Ä. werden immer nachgefragt.
+- **`deny`** läuft nie, auch nicht mit `--yolo`. Standard ist `rm -rf *` in allen Schreibweisen; eine eigene Liste ersetzt den Standard. Admins können über `"denyCommands"` in der Richtlinie weitere sperren. Das schützt vor Versehen, ist aber keine Sandbox: Ein Skript kann mehr tun, als seine Befehlszeile zeigt.
+- **`checks`** laufen nach Dateiänderungen und brauchen wie jeder Befehl eine Freigabe. Auch eine `kodo.json` im Projekt darf sie vorschlagen – Regeln, Anbieter und `passEnv` dagegen nicht.
+- **`passEnv`**: Befehle des Modells sehen keine Umgebungsvariablen, die nach Schlüssel, Token oder Passwort aussehen. Hier stehen Ausnahmen.
+
+**Eigene Befehle:** `.kodo/commands/review.md` im Projekt oder `~/.kodo/commands/review.md` wird zu `/review`:
+
+```markdown
+---
+description: Code-Review einer Datei
+---
+Prüfe $ARGUMENTS auf Fehler und Sicherheitslücken. Ändere nichts.
+```
+
 ## Sicherheit, Freigabeliste und Datenschutz
+
+### Dateien mit Zugangsdaten
+`.env`, private Schlüssel, `.npmrc`, `.git/`, `.ssh/` und Ähnliches gibt kodo nur nach ausdrücklicher Freigabe an das Modell, auch mit `--yolo`. Die Suche überspringt sie. Erkannt werden sie am Namen; ein Passwort in `config.ts` erkennt kodo nicht. Ein freigegebener Shell-Befehl wie `cat .env` kann sie ebenfalls lesen.
 
 ### Admin-Freigabeliste
 Ein Admin legt fest, welche **Anbieter, Endpunkte und Modelle** erlaubt sind – in einer Datei, die nur root ändern kann:
@@ -142,7 +159,7 @@ sudo chmod 644 "/Library/Application Support/kodo/policy.json"
 
 Was kodo dann durchsetzt:
 - Anbieter und Endpunkte kommen **nur** aus der Richtlinie. Adressen aus `~/.kodo/config.json`, aus einer `kodo.json` im Projekt oder aus Umgebungsvariablen (`OPENAI_BASE_URL` …) werden ignoriert (mit Hinweis). Aus der Nutzerkonfiguration wird nur der **API-Key** übernommen (oder aus der in `apiKeyEnv` genannten Variable).
-- **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu.
+- **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu und folgt keinen Weiterleitungen. (Shell-Befehle wie `curl` erfasst sie nicht; dafür gibt es Rückfrage und Sperrregeln.)
 - Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst – oder bei Fehlern in der Datei – **startet kodo nicht**. Nur `https` ist erlaubt (Ausnahme: localhost).
 - `/richtlinie` zeigt die aktive Liste. `KODO_POLICY_FILE=…` wirkt nur, wenn keine Systemrichtlinie existiert (zum Testen) – eine Admin-Richtlinie lässt sich damit nicht umgehen.
 
@@ -163,14 +180,14 @@ Vor jeder Anfrage zeigt kodo, **wohin** sie geht und **was neu mitgeht**:
 ↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Nachricht (96 B), Datei src/app.ts (2,1 KB)   gesamt 14,2 KB
 ```
 
-Gelesene Dateiinhalte, Befehlsausgaben, Suchtreffer usw. erscheinen dort ebenfalls (z. B. „Dateiinhalt src/x.ts“, „Befehlsausgabe: npm test“). `/datenfluss` listet alle Anfragen der Sitzung im Detail. Das Protokoll liegt nur im Arbeitsspeicher.
+„Neu“ heißt: hat dieser Dienst noch nicht bekommen. Nach einem Anbieterwechsel erscheint deshalb der ganze bisherige Verlauf, und nach einer fehlgeschlagenen Anfrage stehen die Inhalte beim nächsten Mal wieder da. Gelesene Dateiinhalte, Befehlsausgaben, Suchtreffer usw. erscheinen dort ebenfalls (z. B. „Dateiinhalt src/x.ts“, „Befehlsausgabe: npm test“). `/datenfluss` listet alle Anfragen der Sitzung im Detail. Das Protokoll liegt nur im Arbeitsspeicher.
 
 ### Keine Prompts und kein Code auf der Platte
 Standardmäßig speichert kodo **keine Sitzungen und keinen Eingabeverlauf** und hat **keine Telemetrie**. Wer Sitzungen fortsetzen (`kodo -c`, `/sessions`) will, schaltet das in `~/.kodo/config.json` ein: `"storeSessions": true`, `"storeHistory": true`. Die Admin-Richtlinie kann das mit `"allowSessionStorage": false` / `"allowHistory": false` verbieten.
 
 Ob ein Anbieter Daten speichert oder fürs Training nutzt, regeln **seine** Bedingungen – das muss die Firma separat prüfen.
 
-Tests dazu: `npm run test:policy` (31 Prüfungen gegen einen lokalen Mock-Server).
+Tests: `npm test` (alles) oder `npm run test:policy` (nur Freigabeliste und Datenschutz), jeweils ohne echten Anbieter.
 
 ## Benutzung
 
@@ -198,7 +215,10 @@ Tippe `/` für das Menü. Übersicht:
 | `/provider <name>` | Anbieter wechseln |
 | `/effort <stufe>` | Denktiefe (low, medium, high, xhigh, max) |
 | `/compact` | Verlauf zusammenfassen, um Kontext freizumachen |
-| `/undo` | Dateiänderungen der letzten Antwort zurücknehmen |
+| `/undo`, `/undo force` | Dateiänderungen der letzten Antwort zurücknehmen |
+| `/diff` | nicht committete Änderungen anzeigen |
+| `/commit [nachricht]` | Änderungen committen; ohne Text schreibt das Modell die Nachricht |
+| `/check [befehl\|off]` | Prüfung nach Dateiänderungen festlegen |
 | `/init` | AGENTS.md für das Projekt anlegen lassen |
 | `/copy` | letzte Antwort in die Zwischenablage |
 | `/export [datei]` | Unterhaltung als Markdown speichern |
@@ -226,6 +246,10 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/markdown.ts` | Markdown-Darstellung für gestreamten Text |
 | `src/config.ts` | Konfigurationsdatei (opencode-Format) |
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
+| `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
+| `src/permissions.ts` | Befehlsregeln |
+| `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
+| `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |
 | `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |
 | `src/agent.ts` | Agent-Loop: Tool-Ausführung, Berechtigungen, Modi, Kosten |
 | `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl |

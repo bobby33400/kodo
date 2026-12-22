@@ -1,8 +1,10 @@
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { spawn } from "node:child_process";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
+import { resolveInside, isSensitiveFile, relPath } from "./safety.ts";
+import { runCommand, execText } from "./exec.ts";
+import { gitFiles } from "./git.ts";
 
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 
@@ -12,6 +14,8 @@ const IGNORED_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", 
 export interface ToolContext {
   root: string;
   signal: AbortSignal;
+  /** environment for shell commands (without keys and tokens) */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -28,16 +32,6 @@ export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
 function truncate(s: string, max = MAX_OUTPUT): string {
   if (s.length <= max) return s;
   return s.slice(0, max) + `\n… [${s.length - max} Zeichen abgeschnitten]`;
-}
-
-/** Resolve a model-supplied path and refuse anything that escapes the project root. */
-export function safePath(root: string, p: string): string {
-  const target = nodePath.resolve(root, p);
-  const rel = nodePath.relative(root, target);
-  if (rel === ".." || rel.startsWith(".." + nodePath.sep) || nodePath.isAbsolute(rel)) {
-    throw new Error(`Pfad liegt außerhalb des Projekts: ${p}`);
-  }
-  return target;
 }
 
 function tool<S extends z.ZodTypeAny>(def: ToolDef<S>): ToolDef<S> {
@@ -69,7 +63,7 @@ const readFile = tool({
   },
   describe: (i) => i.path,
   async run(i, ctx) {
-    const text = await fs.readFile(safePath(ctx.root, i.path), "utf8");
+    const text = await fs.readFile(await resolveInside(ctx.root, i.path), "utf8");
     const lines = text.split("\n");
     const start = (i.offset ?? 1) - 1;
     const slice = lines.slice(start, start + (i.limit ?? 2000));
@@ -99,10 +93,7 @@ const writeFile = tool({
   },
   describe: (i) => `${i.path} (${i.content.split("\n").length} Zeilen)`,
   async run(i, ctx) {
-    const target = safePath(ctx.root, i.path);
-    await fs.mkdir(nodePath.dirname(target), { recursive: true });
-    await fs.writeFile(target, i.content, "utf8");
-    return `Geschrieben: ${i.path}`;
+    return applyChange(await planChange("write_file", i, ctx.root));
   },
 });
 
@@ -134,18 +125,63 @@ const editFile = tool({
   },
   describe: (i) => i.path,
   async run(i, ctx) {
-    const target = safePath(ctx.root, i.path);
-    const text = await fs.readFile(target, "utf8");
-    const count = text.split(i.old_string).length - 1;
-    if (count === 0) throw new Error("old_string wurde in der Datei nicht gefunden");
-    if (count > 1 && !i.replace_all) {
-      throw new Error(`old_string kommt ${count}× vor – mehr Kontext angeben oder replace_all setzen`);
-    }
-    const next = i.replace_all ? text.split(i.old_string).join(i.new_string) : text.replace(i.old_string, () => i.new_string);
-    await fs.writeFile(target, next, "utf8");
-    return `Bearbeitet: ${i.path} (${i.replace_all ? count : 1} Ersetzung(en))`;
+    return applyChange(await planChange("edit_file", i, ctx.root));
   },
 });
+
+/** A file change that has been worked out but not written yet. */
+export interface PlannedChange {
+  /** normalized path inside the project */
+  path: string;
+  abs: string;
+  before: Buffer | null;
+  after: Buffer;
+  result: string;
+}
+
+const readOrNull = async (file: string): Promise<Buffer | null> => {
+  try {
+    return await fs.readFile(file);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
+
+/** Compute the new file content without touching the file, so it can be shown before asking. */
+export async function planChange(
+  name: "write_file" | "edit_file",
+  i: { path: string; content?: string; old_string?: string; new_string?: string; replace_all?: boolean },
+  root: string,
+): Promise<PlannedChange> {
+  const abs = await resolveInside(root, i.path);
+  const path = relPath(root, abs);
+  const before = await readOrNull(abs);
+  if (name === "write_file") {
+    return { path, abs, before, after: Buffer.from(i.content!, "utf8"), result: `Geschrieben: ${path}` };
+  }
+  if (!before) throw new Error(`Datei nicht gefunden: ${path}`);
+  const text = before.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(before)) throw new Error("Datei ist keine UTF-8-Textdatei und kann nicht bearbeitet werden");
+  const count = text.split(i.old_string!).length - 1;
+  if (count === 0) throw new Error("old_string wurde in der Datei nicht gefunden");
+  if (count > 1 && !i.replace_all) {
+    throw new Error(`old_string kommt ${count}× vor – mehr Kontext angeben oder replace_all setzen`);
+  }
+  const next = i.replace_all ? text.split(i.old_string!).join(i.new_string!) : text.replace(i.old_string!, () => i.new_string!);
+  return { path, abs, before, after: Buffer.from(next, "utf8"), result: `Bearbeitet: ${path} (${i.replace_all ? count : 1} Ersetzung(en))` };
+}
+
+/** Write exactly what was planned – unless the file changed in the meantime. */
+export async function applyChange(p: PlannedChange): Promise<string> {
+  const now = await readOrNull(p.abs);
+  if (now === null ? p.before !== null : !p.before?.equals(now)) {
+    throw new Error("Die Datei wurde inzwischen von jemand anderem geändert. Bitte neu lesen und erneut versuchen.");
+  }
+  await fs.mkdir(nodePath.dirname(p.abs), { recursive: true });
+  await fs.writeFile(p.abs, p.after);
+  return p.result;
+}
 
 // ---------------------------------------------------------------- bash
 const bash = tool({
@@ -166,25 +202,9 @@ const bash = tool({
     },
   },
   describe: (i) => i.command,
-  run(i, ctx) {
-    return new Promise((resolve) => {
-      const child = spawn("/bin/bash", ["-c", i.command], { cwd: ctx.root, env: process.env, signal: ctx.signal });
-      let out = "";
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (out += d));
-      const timer = setTimeout(() => {
-        out += "\n[Timeout – Prozess beendet]";
-        child.kill("SIGKILL");
-      }, Math.min(i.timeout_ms ?? 120_000, 600_000));
-      child.on("error", (e) => {
-        clearTimeout(timer);
-        resolve(`Fehler: ${e.message}`);
-      });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        resolve(truncate(`${out.trimEnd()}\n[exit ${code}]`.trimStart()));
-      });
-    });
+  async run(i, ctx) {
+    const timeoutMs = Math.min(i.timeout_ms ?? 120_000, 600_000);
+    return execText(await runCommand(i.command, { cwd: ctx.root, env: ctx.env, signal: ctx.signal, timeoutMs }));
   },
 });
 
@@ -203,6 +223,21 @@ export async function* walk(dir: string): AsyncGenerator<string> {
     } else if (e.isFile()) {
       yield full;
     }
+  }
+}
+
+/**
+ * Project files below a folder. In a Git project everything .gitignore
+ * excludes is left out; elsewhere the usual build folders are skipped.
+ */
+export async function* projectFiles(dir: string): AsyncGenerator<string> {
+  const listed = await gitFiles(dir);
+  if (!listed) return yield* walk(dir);
+  for (const rel of listed) {
+    if (rel.split("/").includes("node_modules")) continue;
+    const full = nodePath.join(dir, rel);
+    // deleted files are still listed, links could lead out of the project
+    if (await fs.lstat(full).then((st) => st.isFile(), () => false)) yield full;
   }
 }
 
@@ -231,7 +266,7 @@ const glob = tool({
   schema: z.object({ pattern: z.string().min(1), path: z.string().optional() }),
   spec: {
     name: "glob",
-    description: 'Find files by glob pattern, e.g. "**/*.ts" or "src/**/*.{js,jsx}". Skips .git, node_modules, build dirs.',
+    description: 'Find files by glob pattern, e.g. "**/*.ts" or "src/**/*.{js,jsx}". Skips files excluded by .gitignore.',
     input_schema: {
       type: "object",
       properties: {
@@ -243,10 +278,10 @@ const glob = tool({
   },
   describe: (i) => i.pattern,
   async run(i, ctx) {
-    const base = safePath(ctx.root, i.path ?? ".");
+    const base = await resolveInside(ctx.root, i.path ?? ".");
     const re = globToRegExp(i.pattern);
     const hits: string[] = [];
-    for await (const f of walk(base)) {
+    for await (const f of projectFiles(base)) {
       const rel = nodePath.relative(base, f).split(nodePath.sep).join("/");
       if (re.test(rel)) hits.push(nodePath.relative(ctx.root, f));
       if (hits.length >= 500) break;
@@ -283,13 +318,18 @@ const grep = tool({
   async run(i, ctx) {
     const re = new RegExp(i.pattern, i.ignore_case ? "i" : "");
     const filter = i.include ? globToRegExp(i.include) : null;
-    const base = safePath(ctx.root, i.path ?? ".");
+    const base = await resolveInside(ctx.root, i.path ?? ".");
     const stat = await fs.stat(base);
-    const files: AsyncIterable<string> | string[] = stat.isFile() ? [base] : walk(base);
+    const files: AsyncIterable<string> | string[] = stat.isFile() ? [base] : projectFiles(base);
     const hits: string[] = [];
+    let secret = 0;
     outer: for await (const f of files) {
       const rel = nodePath.relative(ctx.root, f);
       if (filter && !filter.test(rel.split(nodePath.sep).join("/"))) continue;
+      if (!stat.isFile() && (await isSensitiveFile(ctx.root, f))) {
+        secret++;
+        continue;
+      }
       let text: string;
       try {
         const buf = await fs.readFile(f);
@@ -306,7 +346,8 @@ const grep = tool({
         }
       }
     }
-    return hits.length ? truncate(hits.join("\n")) : "Keine Treffer";
+    const note = secret ? `\n[${secret} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]` : "";
+    return (hits.length ? truncate(hits.join("\n")) : "Keine Treffer") + note;
   },
 });
 
@@ -322,7 +363,7 @@ const listDir = tool({
   },
   describe: (i) => i.path ?? ".",
   async run(i, ctx) {
-    const entries = await fs.readdir(safePath(ctx.root, i.path ?? "."), { withFileTypes: true });
+    const entries = await fs.readdir(await resolveInside(ctx.root, i.path ?? "."), { withFileTypes: true });
     return (
       entries
         .map((e) => (e.isDirectory() ? e.name + "/" : e.name))

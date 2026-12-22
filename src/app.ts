@@ -1,13 +1,13 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
-import { spawn } from "node:child_process";
 import { Agent, fmtTokens } from "./agent.ts";
 import type { KodoConfig } from "./config.ts";
 import { saveSession, listSessions, storage, type Session } from "./session.ts";
 import { UnavailableError } from "./agent.ts";
 import { PolicyError } from "./policy.ts";
-import { commandSuggestions, findCommand, type CommandContext } from "./commands.ts";
+import { runCommand, headTail } from "./exec.ts";
+import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
 import { FileIndex, expandMentions } from "./files.ts";
 import type { SuggestionResult } from "./menu.ts";
 import { MarkdownStream } from "./markdown.ts";
@@ -47,12 +47,30 @@ export class App {
       refreshSessions: async () => {
         ctx.sessions = await listSessions(root);
       },
-      runPrompt: (text) => this.send(text),
+      custom: [],
+      runPrompt: (text, typed) => this.send(text, typed),
+      busy: async (work) => {
+        const signal = this.begin();
+        try {
+          await work(signal);
+        } catch (e) {
+          if (!signal.aborted) throw e;
+          out(c.yellow("⏹ abgebrochen\n"));
+        } finally {
+          this.end();
+        }
+      },
       compact: () => this.compact(),
       exit: () => this.onExit(),
     };
     this.ctx = ctx;
     void ctx.refreshSessions();
+    void this.refreshCommands();
+  }
+
+  /** Pick up new or changed .kodo/commands/*.md files. */
+  async refreshCommands() {
+    this.ctx.custom = await loadCustomCommands(this.root).catch(() => []);
   }
 
   get busy() {
@@ -86,7 +104,11 @@ export class App {
 
   async command(input: string) {
     const [name, ...rest] = input.slice(1).split(/\s+/);
-    const cmd = findCommand(name!);
+    let cmd = findCommand(name!, this.ctx.custom);
+    if (!cmd) {
+      await this.refreshCommands();
+      cmd = findCommand(name!, this.ctx.custom);
+    }
     if (!cmd) {
       out(c.red(`Unbekannter Befehl /${name} – tippe / für das Menü oder /help.\n`));
       return;
@@ -94,7 +116,7 @@ export class App {
     try {
       await cmd.run(this.ctx, rest.join(" ").trim());
     } catch (e) {
-      out(c.red(`✖ ${describeError(e)}\n`));
+      out(errorText(e, this.agent.provider.describeError(e)));
     }
     this.onChange();
   }
@@ -110,13 +132,17 @@ export class App {
     this.onChange();
   }
 
-  async send(text: string) {
+  async send(text: string, typed = true) {
     const signal = this.begin();
     const agent = this.agent;
     try {
-      const expanded = await expandMentions(this.root, text);
+      const expanded = await expandMentions(this.root, text, typed);
       if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
       if (expanded.missing.length) out(c.yellow(`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
+      if (expanded.secret.length) {
+        const names = expanded.secret.join(", ");
+        out(c.yellow(typed ? `⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : `⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
+      }
       if (!agent.session.title) agent.session.title = text.slice(0, 60).replace(/\s+/g, " ");
       await agent.run(expanded.text, signal);
     } catch (e) {
@@ -125,6 +151,7 @@ export class App {
       this.end();
       await saveSession(agent.session).catch(() => {});
       void this.ctx.refreshSessions();
+      void this.refreshCommands();
     }
     out(this.printStatus ? c.gray(`\n${this.statusLine()}\n\n`) : "\n");
   }
@@ -132,28 +159,14 @@ export class App {
   async shell(command: string) {
     if (!command) return;
     const signal = this.begin();
-    let output = "";
-    const code = await new Promise<number | null>((resolve) => {
-      const child = spawn("/bin/bash", ["-c", command], { cwd: this.root, stdio: ["ignore", "pipe", "pipe"], signal });
-      const onData = (d: Buffer) => {
-        output += d;
-        out(d.toString());
-      };
-      child.stdout.on("data", onData);
-      child.stderr.on("data", onData);
-      child.on("error", (e) => {
-        if (e.name !== "AbortError") out(c.red(`${e.message}\n`));
-        resolve(null);
-      });
-      child.on("close", resolve);
-    });
+    const r = await runCommand(command, { cwd: this.root, signal, onData: out });
     this.end();
-    const trimmed = output.length > 20_000 ? "…" + output.slice(-20_000) : output;
+    const status = r.aborted ? "abgebrochen" : `exit ${r.code}`;
     this.agent.addContext(
-      `[Der Benutzer hat im Projektordner \`${command}\` ausgeführt (exit ${code ?? "abgebrochen"}). Ausgabe:]\n\`\`\`\n${trimmed.trimEnd()}\n\`\`\``,
+      `[Der Benutzer hat im Projektordner \`${command}\` ausgeführt (${status}). Ausgabe:]\n\`\`\`\n${headTail(r.output, 20_000).trimEnd()}\n\`\`\``,
     );
-    if (output && !output.endsWith("\n")) out("\n");
-    out(c.gray(`[exit ${code ?? "abgebrochen"}] · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
+    if (r.output && !r.output.endsWith("\n")) out("\n");
+    out(c.gray(`[${status}]${r.background ? " · Hintergrundprozess läuft, bis kodo endet" : ""} · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
   }
 
   async compact() {

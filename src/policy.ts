@@ -22,7 +22,8 @@
  *   },
  *   "defaultModel": "firma/modell-a",
  *   "allowSessionStorage": false,
- *   "allowHistory": false
+ *   "allowHistory": false,
+ *   "denyCommands": ["git push *"]
  * }
  */
 import fs from "node:fs";
@@ -53,6 +54,8 @@ export interface Policy {
   defaultModel?: string;
   allowSessionStorage: boolean;
   allowHistory: boolean;
+  /** shell commands kodo never runs, whatever the user configures */
+  denyCommands: string[];
 }
 
 let active: Policy | null = null;
@@ -155,12 +158,15 @@ function parsePolicy(file: string, system: boolean): Policy {
     defaultModel,
     allowSessionStorage: raw.allowSessionStorage === true,
     allowHistory: raw.allowHistory === true,
+    denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail('"denyCommands" muss eine Liste von Texten sein'),
   };
   if (defaultModel && !isModelAllowed(policy, defaultModel.split("/")[0]!, defaultModel.split("/").slice(1).join("/"))) {
     fail(`"defaultModel" ${defaultModel} ist selbst nicht freigegeben`);
   }
   return policy;
 }
+
+const stringList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : null);
 
 export function normalizeBase(url: string): string {
   const u = new URL(url);
@@ -203,8 +209,23 @@ export function checkRequest(policy: Policy, providerId: string | undefined, end
 }
 
 /**
+ * fetch that never follows redirects. A redirect (307/308) would send the
+ * whole prompt again to whatever address the server names.
+ */
+export const directFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, { ...init, redirect: "manual" });
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400 && res.status !== 304)) {
+    const to = res.headers.get("location") ?? "eine andere Adresse";
+    await res.body?.cancel().catch(() => {});
+    throw new PolicyError(`Blockiert: Der Server wollte die Anfrage an ${to} weiterleiten. Sie wurde dort nicht gesendet.`);
+  }
+  return res;
+};
+
+/**
  * fetch wrapper for the SDK clients: refuses any HTTP request that does not
- * go to the allowed endpoint (covers retries and anything the SDK does on its own).
+ * go to the allowed endpoint (covers retries and anything the SDK does on its
+ * own) and any redirect away from it.
  */
 export function guardedFetch(allowedBase: string): typeof fetch {
   return (input, init) => {
@@ -212,6 +233,6 @@ export function guardedFetch(allowedBase: string): typeof fetch {
     if (!isUnderBase(url, allowedBase)) {
       return Promise.reject(new PolicyError(`Blockiert: ${url} liegt außerhalb des freigegebenen Endpunkts ${allowedBase}.`));
     }
-    return fetch(input, init);
+    return directFetch(input, init);
   };
 }

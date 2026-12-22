@@ -13,13 +13,15 @@ export interface FlowItem {
 
 export interface FlowRecord {
   time: Date;
-  purpose: "Antwort" | "Zusammenfassung";
+  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht";
+  /** false: the request failed; its content counts as not delivered and is listed again next time */
+  delivered: boolean;
   /** provider name, e.g. "Firmen-KI" */
   target: string;
   /** base URL the request goes to */
   endpoint: string;
   model: string;
-  /** content that is new compared to the previous request */
+  /** content this destination has not received before */
   items: FlowItem[];
   /** size of the whole request body (the full conversation is sent every time) */
   totalBytes: number;
@@ -42,9 +44,13 @@ export function describeFlow(args: {
   includeSystem: boolean;
   ruleFiles: string[];
   messages: MessageParam[];
-  from: number;
-}): FlowRecord {
+  /** parts this destination already received */
+  sent: WeakSet<object>;
+}): { record: FlowRecord; parts: object[] } {
   const items: FlowItem[] = [];
+  const parts: object[] = [];
+  let answers = 0;
+  let answerBytes = 0;
   if (args.includeSystem) {
     const rules = args.ruleFiles.length ? ` inkl. ${args.ruleFiles.join(", ")}` : "";
     items.push({ label: `Systemprompt (Arbeitsordner, Plattform${rules})`, bytes: bytes(args.system) });
@@ -59,31 +65,38 @@ export function describeFlow(args: {
     }
   }
 
-  for (const m of args.messages.slice(args.from)) {
-    if (m.role !== "user") continue;
-    const blocks = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : (m.content ?? []);
-    for (const b of blocks) {
-      if (b.type === "text") items.push(...textItems(b.text));
+  for (const m of args.messages) {
+    const role = m.role as string;
+    const blocks: object[] = typeof m.content === "string" ? [m] : (m.content ?? []);
+    for (const part of blocks) {
+      if (args.sent.has(part)) continue;
+      parts.push(part);
+      const b = (part === m ? { type: "text", text: m.content } : part) as { type: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: boolean };
+      if (role === "assistant") {
+        // answers another provider wrote earlier now reach this one as well
+        answers++;
+        answerBytes += bytes(JSON.stringify(part));
+      } else if (role !== "user") continue;
+      else if (b.type === "text") items.push(...textItems(b.text ?? ""));
       else if (b.type === "tool_result") {
-        const content =
-          typeof b.content === "string"
-            ? b.content
-            : (b.content ?? []).map((x) => ("text" in x ? x.text : "")).join("\n");
-        const call = calls.get(b.tool_use_id);
-        items.push({ label: toolResultLabel(call) + (b.is_error ? " (Fehler)" : ""), bytes: bytes(content) });
+        const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
+        items.push({ label: toolResultLabel(calls.get(b.tool_use_id!)) + (b.is_error ? " (Fehler)" : ""), bytes: bytes(content) });
       }
     }
   }
+  if (answers) items.push({ label: "bisherige KI-Antworten und Tool-Aufrufe", bytes: answerBytes });
 
-  return {
+  const record: FlowRecord = {
     time: new Date(),
     purpose: args.purpose,
+    delivered: false,
     target: args.target,
     endpoint: args.endpoint,
     model: args.model,
     items,
     totalBytes: bytes(args.system) + bytes(JSON.stringify(args.messages)),
   };
+  return { record, parts };
 }
 
 /** Split a user text block into message, attached files, shell output, notes. */
@@ -107,6 +120,8 @@ function textItems(text: string): FlowItem[] {
   let label = "Nachricht";
   if (rest.startsWith("[Zusammenfassung der bisherigen Unterhaltung")) label = "Zusammenfassung des Verlaufs";
   else if (rest.startsWith("Fasse die bisherige Unterhaltung")) label = "Auftrag: Verlauf zusammenfassen";
+  else if (rest.startsWith("[Automatische Prüfung")) label = "Prüfergebnis";
+  else if (rest.startsWith("Schreibe eine Commit-Nachricht")) label = "Git-Diff für die Commit-Nachricht";
   else if (rest.startsWith("[Hinweis von kodo")) label = "Hinweis von kodo";
   items.unshift({ label, bytes: bytes(rest) });
   return items;

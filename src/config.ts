@@ -36,6 +36,12 @@ export interface KodoConfig {
   storeSessions?: boolean;
   /** keep the input history on disk – off by default */
   storeHistory?: boolean;
+  /** shell commands: "allow" runs without asking, "deny" never runs */
+  permissions?: { allow?: string[]; deny?: string[] };
+  /** commands to run after file changes, e.g. ["npm test"] */
+  checks?: string[];
+  /** environment variables that look secret but commands may see, e.g. ["GITHUB_TOKEN"] */
+  passEnv?: string[];
   /** notes about settings that were ignored (shown at startup) */
   warnings?: string[];
 }
@@ -50,9 +56,10 @@ export interface ResolvedCustomProvider {
   contextLimits: Record<string, number>;
 }
 
+export const kodoHome = () => process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo");
+
 export function configPaths(root: string): string[] {
-  const home = process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo");
-  return [nodePath.join(home, "config.json"), nodePath.join(root, "kodo.json")];
+  return [nodePath.join(kodoHome(), "config.json"), nodePath.join(root, "kodo.json")];
 }
 
 async function readJson(path: string): Promise<KodoConfig | null> {
@@ -72,9 +79,10 @@ async function readJson(path: string): Promise<KodoConfig | null> {
 
 /**
  * User config (~/.kodo/config.json) plus project config (<project>/kodo.json).
- * A project file may only choose the model: providers, endpoints and storage
- * settings from a repository are ignored, so a cloned project cannot redirect
- * prompts and code to another server.
+ * A project file may only choose the model and suggest checks (which still
+ * need approval before they run): providers, endpoints, storage settings and
+ * permissions from a repository are ignored, so a cloned project cannot
+ * redirect prompts and code or allow itself commands.
  */
 export async function loadConfig(root: string): Promise<KodoConfig> {
   const [userPath, projectPath] = configPaths(root);
@@ -87,13 +95,37 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
   if (project.storeSessions !== undefined || project.storeHistory !== undefined) {
     warnings.push(`Speicher-Einstellungen aus ${projectPath} werden ignoriert.`);
   }
+  if (project.permissions !== undefined || project.passEnv !== undefined) {
+    warnings.push(`Befehlsregeln aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
+  }
+  if (Object.values(user.provider ?? {}).some((p) => /^(?!\{env:)./.test(p.options?.apiKey ?? p.apiKey ?? ""))) {
+    const mode = await fs.stat(userPath!).then((st) => st.mode, () => 0);
+    if (mode & 0o077) warnings.push(`${userPath} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 ${userPath}`);
+  }
   return {
+    permissions: {
+      allow: list(user.permissions?.allow, "permissions.allow", userPath!) ?? [],
+      deny: list(user.permissions?.deny, "permissions.deny", userPath!),
+    },
+    checks: list(project.checks, "checks", projectPath!) ?? list(user.checks, "checks", userPath!) ?? [],
+    passEnv: list(user.passEnv, "passEnv", userPath!) ?? [],
     model: project.model ?? user.model,
     provider: { ...(user.provider ?? {}) },
     storeSessions: user.storeSessions === true,
     storeHistory: user.storeHistory === true,
     warnings,
   };
+}
+
+function list(v: unknown, name: string, file: string): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new Error(`${file}: "${name}" muss eine Liste von Texten sein, z. B. ["npm test"].`);
+  return v.map((x: string) => x.trim()).filter(Boolean);
+}
+
+/** Environment variables the config reads provider keys from. */
+export function keyVariables(cfg: KodoConfig): string[] {
+  return Object.values(cfg.provider ?? {}).flatMap((p) => (p.options?.apiKey ?? p.apiKey ?? "").match(/^\{env:(\w+)\}$/)?.[1] ?? []);
 }
 
 /** API key for a provider id from the user config ("apiKey" or "{env:VAR}"), if any. */

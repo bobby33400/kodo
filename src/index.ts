@@ -3,7 +3,8 @@ import { clearLine, cursorTo } from "node:readline";
 import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import type { Provider } from "./providers/types.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, keyVariables } from "./config.ts";
+import { DEFAULT_DENY } from "./permissions.ts";
 import { resolveProvider, policyWarnings } from "./providers/resolve.ts";
 import { loadPolicy, setActivePolicy } from "./policy.ts";
 import { Agent, type Effort } from "./agent.ts";
@@ -32,7 +33,7 @@ ${c.bold("Optionen")}
   -c, --continue             letzte Sitzung fortsetzen
   -s, --session <id>         bestimmte Sitzung laden
       --plan                 im Plan-Modus starten (nur lesen)
-      --yolo                 alle Tool-Aufrufe ohne Rückfrage erlauben
+      --yolo                 ohne Rückfragen arbeiten (gesperrte Befehle bleiben gesperrt)
       --classic              zeilenweise Ansicht statt Vollbild (auch: KODO_UI=classic)
   -h, --help
 
@@ -49,6 +50,9 @@ ${c.bold("Anmeldung")}
 `;
 
 let activeProvider: Provider | null = null;
+
+// end background processes and restore the terminal when kodo is closed from outside
+for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, () => process.exit(1));
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -88,6 +92,15 @@ async function main() {
   if ((values.session || values.continue) && !storage.sessions) throw new Error(STORAGE_OFF_HINT);
   if (values.session) session = await loadSession(values.session);
   else if (values.continue) session = (await listSessions(root))[0] ?? session;
+  const common = {
+    rules: {
+      allow: config.permissions?.allow ?? [],
+      deny: [...new Set([...(config.permissions?.deny ?? DEFAULT_DENY), ...(policy?.denyCommands ?? [])])],
+    },
+    checks: config.checks,
+    hiddenEnv: [...keyVariables(config), ...(policy?.providers.flatMap((p) => p.apiKeyEnv ?? []) ?? [])],
+    passEnv: config.passEnv,
+  };
   const showWarnings = () => warnings.forEach((w) => out(c.yellow(`⚠ ${w}\n`)));
 
   // ------------------------------------------------------------ one-shot mode
@@ -95,7 +108,7 @@ async function main() {
   const runPrompt = positionals[0] === "run" ? positionals.slice(1).join(" ") || (await readStdin()) : "";
   if (positionals[0] === "run" && runPrompt.trim()) {
     const prompt = runPrompt;
-    const agent = new Agent(session, { provider, model, effort, effortExplicit, autoApprove: !!values.yolo });
+    const agent = new Agent(session, { provider, model, effort, effortExplicit, autoApprove: !!values.yolo, ...common });
     if (values.plan) agent.mode = "plan";
     const ac = new AbortController();
     process.on("SIGINT", () => ac.abort());
@@ -109,7 +122,7 @@ async function main() {
   }
 
   // ------------------------------------------------------------ interactive
-  const agent = new Agent(session, { provider, model, effort, effortExplicit, autoApprove: !!values.yolo });
+  const agent = new Agent(session, { provider, model, effort, effortExplicit, autoApprove: !!values.yolo, ...common });
   if (values.plan) agent.mode = "plan";
   const app = new App(agent, root, config);
   const history = await loadHistory();
@@ -148,7 +161,7 @@ async function classicRepl(app: App, history: string[]) {
   });
   let closed = false;
   rl.on("close", () => (closed = true));
-  agent.opts.ask = (q) => rl.question(q);
+  agent.opts.ask = (q, info) => (info.signal ? rl.question(q, { signal: info.signal }) : rl.question(q));
   app.onExit = () => rl.close();
 
   // Live "/" and "@" menu under the input line.

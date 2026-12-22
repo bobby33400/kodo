@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { walk } from "./tools.ts";
+import { projectFiles } from "./tools.ts";
+import { resolveInside, isSensitiveFile } from "./safety.ts";
 import type { Suggestion } from "./menu.ts";
 
 const MAX_ATTACH_BYTES = 200_000;
@@ -20,7 +21,7 @@ export class FileIndex {
     if (this.loading) return this.loading;
     this.loading = (async () => {
       const list: string[] = [];
-      for await (const f of walk(this.root)) {
+      for await (const f of projectFiles(this.root)) {
         list.push(nodePath.relative(this.root, f).split(nodePath.sep).join("/"));
         if (list.length >= 20_000) break;
       }
@@ -57,7 +58,13 @@ export class FileIndex {
  * Attach files mentioned as "@path" to the message. Returns the text to send
  * and the list of attached paths (to show the user).
  */
-export async function expandMentions(root: string, text: string): Promise<{ text: string; attached: string[]; missing: string[] }> {
+export async function expandMentions(
+  root: string,
+  text: string,
+  /** false for text the user did not type (command files): secret files are then not attached */
+  typed = true,
+): Promise<{ text: string; attached: string[]; missing: string[]; secret: string[] }> {
+  const secret: string[] = [];
   const attached: string[] = [];
   const missing: string[] = [];
   const blocks: string[] = [];
@@ -66,9 +73,12 @@ export async function expandMentions(root: string, text: string): Promise<{ text
     const rel = m[1]!.replace(/[.,;:!?)]+$/, "");
     if (seen.has(rel)) continue;
     seen.add(rel);
-    const abs = nodePath.resolve(root, rel);
-    if (nodePath.relative(root, abs).startsWith("..")) continue;
     try {
+      const abs = await resolveInside(root, rel);
+      if (await isSensitiveFile(root, abs)) {
+        secret.push(rel);
+        if (!typed) continue;
+      }
       const st = await fs.stat(abs);
       if (st.isDirectory()) {
         const entries = await fs.readdir(abs, { withFileTypes: true });
@@ -83,5 +93,5 @@ export async function expandMentions(root: string, text: string): Promise<{ text
       missing.push(rel);
     }
   }
-  return { text: blocks.length ? `${text}\n\n${blocks.join("\n\n")}` : text, attached, missing };
+  return { text: blocks.length ? `${text}\n\n${blocks.join("\n\n")}` : text, attached, missing, secret };
 }

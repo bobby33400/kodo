@@ -7,10 +7,10 @@ import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
 import os from "node:os";
 import type { App } from "./app.ts";
-import { setSink, logoLines, accent, theme, c, toolLabel, type Sink, type Section } from "./ui.ts";
+import { setSink, logoLines, accent, theme, c, type Sink, type Section } from "./ui.ts";
 import { displayWidth, stripAnsi } from "./markdown.ts";
 import type { Suggestion } from "./menu.ts";
-import { fmtTokens } from "./agent.ts";
+import { fmtTokens, type AskInfo } from "./agent.ts";
 import { shortEndpoint } from "./dataflow.ts";
 import { activePolicy } from "./policy.ts";
 import { storage } from "./session.ts";
@@ -181,7 +181,12 @@ export class Tui {
   private menu: { items: Suggestion[]; from: number; selected: number } | null = null;
   private menuDismissedFor: string | null = null;
 
-  private pendingAsk: { question: string; resolve: (answer: string) => void } | null = null;
+  private pendingAsk: { label: string; hint: string; resolve: (answer: string) => void } | null = null;
+  /** input set aside while a question is open */
+  private saved = "";
+  /** the user was in the middle of typing when the question appeared */
+  private typingOn = false;
+  private lastKeyAt = 0;
   private queue: string[] = [];
   private processing = false;
 
@@ -220,7 +225,7 @@ export class Tui {
       this.scheduleRender();
     };
     this.app.onExit = () => this.stop();
-    this.app.agent.opts.ask = (q) => this.ask(q);
+    this.app.agent.opts.ask = (_q, info) => this.ask(info);
     this.app.printStatus = false;
 
     const stdout = process.stdout;
@@ -252,13 +257,27 @@ export class Tui {
     this.done();
   }
 
-  /** Permission question from the agent: answered in the input box. */
-  private ask(question: string): Promise<string> {
+  /**
+   * Permission question from the agent, answered in the input box. Whatever the
+   * user was typing is set aside and comes back afterwards; keys from a sentence
+   * still being typed go there too, so they can never answer the question.
+   */
+  private ask(info: AskInfo): Promise<string> {
     return new Promise((resolve) => {
-      this.pendingAsk = { question: stripAnsi(question).trim(), resolve };
+      this.pendingAsk = { label: info.label, hint: info.hint, resolve };
+      this.saved = this.input;
+      this.typingOn = Date.now() - this.lastKeyAt < 1200;
       this.setInput("");
       this.scheduleRender();
     });
+  }
+
+  private endAsk(answer: string) {
+    const a = this.pendingAsk!;
+    this.pendingAsk = null;
+    this.setInput(this.saved);
+    this.saved = "";
+    a.resolve(answer);
   }
 
   // ---------------------------------------------------------------- input
@@ -276,6 +295,16 @@ export class Tui {
   }
 
   private onKey(str: string | undefined, key: Key) {
+    const pause = Date.now() - this.lastKeyAt;
+    this.lastKeyAt = Date.now();
+    if (this.pendingAsk && this.typingOn && !key.ctrl && key.name !== "escape") {
+      if (pause < 700) {
+        if (key.name === "backspace") this.saved = this.saved.slice(0, -1);
+        else if (str && !key.meta && str >= " ") this.saved += str;
+        return this.scheduleRender();
+      }
+      this.typingOn = false;
+    }
     if (key.name === "paste-start") return void (this.pasting = true);
     if (key.name === "paste-end") {
       this.pasting = false;
@@ -401,11 +430,7 @@ export class Tui {
   }
 
   private abort() {
-    if (this.pendingAsk) {
-      const a = this.pendingAsk;
-      this.pendingAsk = null;
-      a.resolve("n");
-    }
+    if (this.pendingAsk) this.endAsk("n");
     this.queue = [];
     this.app.abort();
     this.scheduleRender();
@@ -491,12 +516,9 @@ export class Tui {
   private submit() {
     const text = this.input;
     if (this.pendingAsk) {
-      const a = this.pendingAsk;
-      this.pendingAsk = null;
-      this.transcript.write(c.gray(`  ↳ ${text.trim() || "j"}\n`));
-      this.setInput("");
-      a.resolve(text);
-      return;
+      if (!text.trim()) return; // Enter alone never approves
+      this.transcript.write(c.gray(`  ↳ ${text.trim()}\n`));
+      return this.endAsk(text);
     }
     if (!text.trim()) return;
     this.history.unshift(text);
@@ -725,7 +747,7 @@ export class Tui {
     const badgeText = this.pendingAsk ? " FREIGABE " : agent.mode === "plan" ? " PLAN " : " BUILD ";
     const badge = `${bg(acc)}${fg(16)}${ESC}1m${badgeText}${ESC}22m${FG0}${BG0}`;
     let rightLabel = "";
-    if (this.pendingAsk) rightLabel = `${fg(theme.coral)}${askLabel(this.pendingAsk.question)}${FG0}`;
+    if (this.pendingAsk) rightLabel = `${fg(theme.coral)}${truncate(this.pendingAsk.label, Math.max(10, mainW - 24))}${FG0}`;
     else if (this.scroll) rightLabel = `${fg(theme.teal)}↑ ${this.scroll} Zeilen · Esc springt nach unten${FG0}`;
     else if (this.queue.length) rightLabel = `${fg(theme.teal)}${this.queue.length} Nachricht(en) warten${FG0}`;
     // "╭─" + badge + fill + [" label " + "─"] + "╮" = mainW
@@ -739,7 +761,7 @@ export class Tui {
       let text = layout.rows[idx] ?? "";
       if (idx === 0 && !this.input) {
         text = this.pendingAsk
-          ? `${fg(theme.faint)}j ja · i immer · n nein · oder Feedback tippen, dann Enter${FG0}`
+          ? `${fg(theme.faint)}${this.pendingAsk.hint}, dann Enter${FG0}`
           : `${fg(theme.faint)}${this.app.busy ? "nächste Nachricht tippen – wird nach der Antwort gesendet" : "Nachricht an kodo …"}${FG0}`;
       }
       main.push(border("│") + " " + (idx === 0 ? prompt : "  ") + padTo(truncate(text, layout.avail), layout.avail) + " " + border("│"));
@@ -874,12 +896,6 @@ function decorate(line: string, kind: Section, width: number, accentColor: numbe
     default:
       return wrapAnsi(line, width);
   }
-}
-
-/** "Erlauben? [j]a / [i]mmer für write_file …" → "Write freigeben?" */
-function askLabel(question: string): string {
-  const tool = question.match(/für (\S+)/)?.[1];
-  return tool ? `${toolLabel(tool)} freigeben?` : "Freigabe?";
 }
 
 function shortDir(dir: string): string {

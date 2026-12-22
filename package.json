@@ -1,6 +1,6 @@
 {
   "name": "kodo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Terminal-Coding-Agent mit Vollbild-Oberfläche – opencode-Alternative für Claude, OpenAI und OpenAI-kompatible Server",
   "type": "module",
   "bin": {
@@ -11,8 +11,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
-    "release:local": "packaging/release-local.sh",
-    "test:policy": "test/policy-test.sh"
+    "test:policy": "test/policy-test.sh",
+    "test": "node --test test/*.test.ts & unit=$!; test/policy-test.sh; policy=$?; wait $unit && exit $policy"
   },
   "engines": {
     "node": ">=20"
@@ -39,10 +39,5 @@
     "claude",
     "openai",
     "tui"
-  ],
-  "bundleDependencies": [
-    "@anthropic-ai/sdk",
-    "openai",
-    "zod"
   ]
 }

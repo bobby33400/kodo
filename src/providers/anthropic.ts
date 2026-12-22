@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { directFetch } from "../policy.ts";
 import type { CompleteArgs, Completion, Provider, StopReason, StreamUI } from "./types.ts";
 
 export interface AnthropicProviderOptions {
@@ -30,7 +31,7 @@ export class AnthropicProvider implements Provider {
     return (this._client ??= new Anthropic({
       ...(this.opts.baseURL ? { baseURL: this.opts.baseURL } : {}),
       ...(this.opts.apiKey ? { apiKey: this.opts.apiKey } : {}),
-      ...(this.opts.fetch ? { fetch: this.opts.fetch } : {}),
+      fetch: this.opts.fetch ?? directFetch,
     }));
   }
 

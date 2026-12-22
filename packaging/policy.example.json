@@ -6,12 +6,19 @@
       "baseURL": "https://ki.example.com/v1",
       "apiKeyEnv": "FIRMA_API_KEY",
       "models": {
-        "modell-a": { "limit": { "context": 400000 } },
+        "modell-a": {
+          "limit": {
+            "context": 400000
+          }
+        },
         "modell-b": {}
       }
     }
   },
   "defaultModel": "firma/modell-a",
   "allowSessionStorage": false,
-  "allowHistory": false
+  "allowHistory": false,
+  "denyCommands": [
+    "git push *"
+  ]
 }

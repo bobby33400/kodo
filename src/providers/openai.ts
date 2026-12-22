@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { directFetch } from "../policy.ts";
 import type { MessageParam } from "../session.ts";
 import type { CompleteArgs, Completion, ContentBlock, Effort, Provider, StopReason, StreamUI } from "./types.ts";
 
@@ -46,7 +47,7 @@ export class OpenAIProvider implements Provider {
     const baseURL = opts.baseURL ?? env.OPENAI_BASE_URL;
     // Local servers like Ollama need no key, but the SDK insists on one.
     const apiKey = opts.apiKey ?? env.OPENAI_API_KEY ?? (baseURL ? "local" : undefined);
-    this.client = new OpenAI({ apiKey, baseURL, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+    this.client = new OpenAI({ apiKey, baseURL, fetch: opts.fetch ?? directFetch });
   }
 
   async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion> {
@@ -58,7 +59,7 @@ export class OpenAIProvider implements Provider {
     const base = {
       model: args.model,
       messages: toOpenAIMessages(args.system, args.messages),
-      tools,
+      ...(tools.length ? { tools } : {}),
       stream: true as const,
       stream_options: { include_usage: true },
     };
