@@ -279,7 +279,7 @@ Tippe `/` für das Menü. Übersicht:
 
 | Befehl | Wirkung |
 |---|---|
-| `/help` | alle Befehle und Tastenkürzel |
+| `/help`, `/help <thema>`, `/help <befehl>`, `/help alles` | Übersicht nach Themen, Einzelheiten, alles auf einmal |
 | `/clear` (oder `/new`) | Verlauf und Bildschirm leeren, neue Sitzung |
 | `/sessions`, `/load <id>` | gespeicherte Sitzungen anzeigen / fortsetzen |
 | `/plan`, `/build` | Modus wechseln (oder Tab bei leerer Zeile) |
@@ -308,7 +308,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/cost` | Tokens, Kosten und Kontext-Auslastung |
 | `/exit` | beenden |
 
-**Neuen Befehl hinzufügen:** in `src/commands.ts` einen Eintrag in `COMMANDS` anlegen (`name`, `description`, optional `args` und `complete` für Vorschläge, `run`). Er erscheint automatisch im Menü und in `/help`.
+**Neuen Befehl hinzufügen:** in `src/commands.ts` einen Eintrag in `COMMANDS` anlegen (`name`, `description`, optional `args` und `complete` für Vorschläge, `run`) und ihn in `topics()` einem Thema für `/help` zuordnen. Im Menü erscheint er automatisch.
 
 Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (es gibt dort niemanden, der zustimmen könnte).
 

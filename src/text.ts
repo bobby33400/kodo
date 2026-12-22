@@ -124,12 +124,17 @@ export function updateSgr(state: string, text: string): string {
   return codes.length ? `\x1b[${codes.join(";")}m` : "";
 }
 
+/** An invisible mark (no-break space): wrapped rows continue below this column. */
+export const HANG = "\u00a0";
+
 /**
  * What a wrapped line continues with: list items and tool output stay
  * indented, quotes and code keep their bar.
  */
 function continuation(line: string): string {
   const plain = stripAnsi(line);
+  const hang = plain.match(/^ {2}[^\u00a0]*\u00a0/);
+  if (hang) return " ".repeat(displayWidth(hang[0]));
   const bar = plain.match(/^(\s*)│ (\s*)/);
   if (bar) return `${bar[1]}\x1b[38;5;240m│\x1b[39m ${" ".repeat(Math.min(bar[2]!.length + 2, 12))}`;
   const m =

@@ -9,7 +9,7 @@ import { Highlighter } from "../src/highlight.ts";
 import { THEMES, paint, setTerminalBackground, setTheme } from "../src/theme.ts";
 import { setLanguage, tr } from "../src/i18n.ts";
 import { en } from "../src/en.ts";
-import { COMMANDS, commandSuggestions } from "../src/commands.ts";
+import { COMMANDS, commandSuggestions, findCommand, topics } from "../src/commands.ts";
 import { MarkdownStream } from "../src/markdown.ts";
 import { getSink, setSink, toolLine, toolResultLine } from "../src/ui.ts";
 
@@ -169,11 +169,37 @@ test("switching the language changes menus right away; both command names work",
   assert.ok(commandSuggestions(ctx, "/daten")!.items[0]!.value === "/datenfluss");
 });
 
+test("/help: every command has one topic; overview, topic, command, unknown", async () => {
+  const all = topics().flatMap((t) => t.commands.map((n) => findCommand(n)));
+  assert.deepEqual(COMMANDS.filter((c) => all.filter((x) => x === c).length !== 1).map((c) => c.name), []);
+  assert.equal(all.length, COMMANDS.length);
+  const help = async (arg: string) => {
+    let text = "";
+    const before = getSink();
+    setSink({ write: (s) => void (text += stripAnsi(s)) });
+    await findCommand("help")!.run({ custom: [{ name: "deploy", description: "Meins", run() {} }], agent: { lastAnswer: () => "" } } as any, arg);
+    setSink(before);
+    return text;
+  };
+  const overview = await help("");
+  for (const c of COMMANDS) assert.ok(overview.includes(`/${c.name}`), c.name);
+  assert.ok(overview.split("\n").length <= 28, "fits on one screen");
+  assert.match(await help("Änderungen"), /Änderungen .*\n {2}\/diff +\u00a0alle[\s\S]*\/commit \[nachricht\]/);
+  assert.match(await help("erweitern"), /\/deploy +\u00a0Meins/);
+  assert.match(await help("effort"), /\/effort <stufe>\n[\s\S]*xhigh +\u00a0gründlicher/);
+  assert.match(await help("/clear"), /Auch: \/new/);
+  assert.match(await help("alles"), /\/clear[\s\S]*Strg\+L/);
+  assert.match(await help("quatsch"), /Kein Thema/);
+  // wrapped descriptions stay in their column
+  assert.deepEqual(plain(wrapAnsi("  /a   \u00a0eins zwei drei", 16)), ["  /a   \u00a0eins", "        zwei", "        drei"]);
+  assert.equal(commandSuggestions({ custom: [] } as any, "/hel")!.items[0]!.submit, true);
+});
+
 test("no German text is left untranslated in the code", () => {
   const words = (t: string) => t.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? [];
   const english = new Set([...Object.values(en), ...(fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /tools|skills/.test(f)).map((f) => fs.readFileSync(`src/${f}`, "utf8").match(/description: "[^"]*"/g)?.join(" ") ?? "")].flatMap(words));
   const german = new Set([...Object.keys(en).flatMap(words), "bricht", "abbricht", "beenden", "öffnen"].filter((w) => !english.has(w)));
-  const allowed = /^(You are|Zwischenfrage|\[Zwischenfrage|Antwort|Zusammenfassung|Commit-Nachricht|Deutsch|datenfluss|richtlinie|sprache|firma|Fasse die bisherige|Schreibe eine Commit|\[Zusammenfassung der|\[Automatische|\[Hinweis|nein|immer|--|\.cache)/;
+  const allowed = /^(alles|You are|Zwischenfrage|\[Zwischenfrage|Antwort|Zusammenfassung|Commit-Nachricht|Deutsch|datenfluss|richtlinie|sprache|firma|Fasse die bisherige|Schreibe eine Commit|\[Zusammenfassung der|\[Automatische|\[Hinweis|nein|immer|--|\.cache)/;
   const left: string[] = [];
   for (const f of (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && f !== "en.ts" && f !== "highlight.ts")) {
     const src = ts.createSourceFile(f, fs.readFileSync(`src/${f}`, "utf8"), ts.ScriptTarget.Latest, true);

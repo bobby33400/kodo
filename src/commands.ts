@@ -13,6 +13,7 @@ import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
 import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
+import { HANG } from "./text.ts";
 import { runSetup } from "./setup.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
@@ -52,6 +53,8 @@ export interface Command {
   aliases?: string[];
   /** shown after the name, e.g. "<id>"; omitted = command takes no argument */
   args?: string;
+  /** Enter in the menu runs it right away, although it can take an argument */
+  direct?: boolean;
   description: string;
   run(ctx: CommandContext, arg: string): Promise<void> | void;
   /** suggestions for the argument */
@@ -68,10 +71,15 @@ Schau dir dafür zuerst die Projektdateien an (package.json, README, Konfigurati
 export const COMMANDS: Command[] = [
   {
     name: "help",
-    get description() {
-      return tr`alle Befehle und Tastenkürzel anzeigen`;
+    get args() {
+      return tr`[thema|befehl]`;
     },
-    run: (ctx) => printHelp(ctx.custom),
+    get description() {
+      return tr`Übersicht; mit Thema oder Befehl: Einzelheiten`;
+    },
+    direct: true,
+    complete: () => [...topics().map((t) => ({ value: t.name, hint: t.about })), { value: tr`alles`, hint: tr`alle Befehle und Tasten` }],
+    run: printHelp,
   },
   {
     name: "clear",
@@ -719,7 +727,7 @@ export function commandSuggestions(ctx: CommandContext, line: string): { items: 
         value: "/" + cmd.name,
         label: "/" + cmd.name + (cmd.args ? " " + cmd.args : ""),
         hint: cmd.description,
-        submit: !cmd.args,
+        submit: !cmd.args || cmd.direct,
       }));
     return { items, from: 0 };
   }
@@ -752,28 +760,80 @@ function switchProvider(ctx: CommandContext, make: () => ReturnType<typeof resol
   }
 }
 
-export function printHelp(custom: Command[] = []) {
-  const all = [...COMMANDS, ...custom];
-  const w = Math.max(...all.map((x) => x.name.length + (x.args ? x.args.length + 1 : 0))) + 3;
-  out(`\n${c.bold(tr`Befehle`)}  ${c.gray(tr`(tippe / für das Auswahlmenü)`)}\n`);
-  for (const cmd of all) {
-    const name = `/${cmd.name}${cmd.args ? " " + cmd.args : ""}`;
-    out(`  ${c.cyan(name.padEnd(w))}${cmd.description}\n`);
+/** Sections of /help. Every command belongs to exactly one (checked by a test). */
+export function topics(): { name: string; about: string; commands: string[] }[] {
+  return [
+    { name: tr`unterhaltung`, about: tr`neu anfangen, zurückgehen, nachfragen`, commands: ["clear", "rewind", "btw", "copy", "export", "compact", "sessions", "load"] },
+    { name: tr`arbeiten`, about: tr`planen, umsetzen, Freigaben`, commands: ["plan", "build", "go", "yolo", "init"] },
+    { name: tr`änderungen`, about: tr`ansehen, zurücknehmen, prüfen, committen`, commands: ["diff", "undo", "redo", "check", "format", "commit"] },
+    { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup"] },
+    { name: tr`erweitern`, about: tr`Skills, Sub-Agenten, eigene Befehle`, commands: ["skills", "agents"] },
+    { name: tr`datenschutz`, about: tr`was wohin geht und was erlaubt ist`, commands: ["dataflow", "policy"] },
+    { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "notify", "help", "exit"] },
+    { name: tr`tasten`, about: tr`Tastenkürzel und Eingabe`, commands: [] },
+  ];
+}
+
+const keys = (): [string, string][] => [
+  [tr`@datei`, tr`Datei anhängen; @datei#20-45 schickt nur diese Zeilen`],
+  [tr`!befehl`, tr`Shell-Befehl ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell`],
+  ["Tab", tr`bei leerer Zeile: Plan/Build wechseln`],
+  ["Esc", tr`laufende Antwort abbrechen`],
+  ["Esc Esc", tr`zu einer früheren Nachricht zurück und sie ändern`],
+  [tr`Strg+C`, tr`abbrechen; bei leerer Zeile zweimal: beenden`],
+  [tr`Strg+J`, tr`neue Zeile`],
+  ["↑ ↓", tr`im Menü auswählen, sonst frühere Eingaben`],
+  ["PgUp PgDn", tr`im Verlauf scrollen`],
+  [tr`Strg+O`, tr`Tool-Ausgaben und Datenfluss auf- und zuklappen`],
+  [tr`Strg+F`, tr`im Verlauf suchen`],
+  [tr`Strg+P / N`, tr`zur vorigen / nächsten eigenen Nachricht`],
+  [tr`Strg+G`, tr`Nachricht im eigenen Editor schreiben ($EDITOR)`],
+  [tr`Strg+V`, tr`Bild aus der Zwischenablage anhängen; Bilddateien lassen sich ins Fenster ziehen`],
+  [tr`Strg+L`, tr`Bildschirm neu zeichnen`],
+];
+
+const usage = (cmd: Command) => `/${cmd.name}${cmd.args ? " " + cmd.args : ""}`;
+
+/** Two columns; HANG tells the line wrapper where the second one starts. */
+function columns(rows: [string, string][]) {
+  const w = Math.max(...rows.map(([a]) => a.length)) + 2;
+  for (const [a, b] of rows) out(`  ${c.cyan(a.padEnd(w))}${HANG}${b}\n`);
+}
+
+function printHelp(ctx: CommandContext, arg: string) {
+  const list = topics();
+  const members = (t: (typeof list)[number]) => [...t.commands.map((n) => findCommand(n)!), ...(t.commands.includes("skills") ? ctx.custom : [])];
+  const title = (t: (typeof list)[number]) => `\n${c.bold(t.name[0]!.toUpperCase() + t.name.slice(1))}  ${c.gray(t.about)}\n`;
+  const topic = (t: (typeof list)[number]) => {
+    out(title(t));
+    columns(t.commands.length ? members(t).map((cmd) => [usage(cmd), cmd.description]) : keys());
+  };
+  const q = arg.trim().toLowerCase();
+
+  if (!q) {
+    for (const t of list) {
+      out(title(t));
+      // the important keys only, so that everything fits on one screen
+      const names = t.commands.length ? members(t).map((cmd) => `/${cmd.name}`) : [tr`@datei`, tr`!befehl`, tr`Tab Modus`, tr`Esc abbrechen`, tr`Esc Esc zurück`, tr`Strg+O Details`, tr`Strg+F suchen`];
+      out(`  ${names.map((n) => c.cyan(n)).join(c.faint(" · "))}\n`);
+    }
+    return out(`\n${c.gray(tr`Mehr dazu: /help ${list[0]!.name} · /help btw · /help alles`)}\n`);
   }
-  out(tr`
-${c.bold(tr`Eingabe`)}
-  ${c.cyan(tr`@datei`.padEnd(w))}Datei an die Nachricht anhängen (mit Vorschlägen)
-  ${c.cyan(tr`!befehl`.padEnd(w))}Shell-Befehl direkt ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell
-  ${c.cyan("Tab".padEnd(w))}bei leerer Zeile: Plan/Build wechseln
-  ${c.cyan("↑ ↓".padEnd(w))}im Menü auswählen, sonst Verlauf früherer Eingaben
-  ${c.cyan(tr`Strg+O`.padEnd(w))}Tool-Ausgaben und Datenfluss auf- und zuklappen
-  ${c.cyan(tr`Strg+F`.padEnd(w))}im Verlauf suchen
-  ${c.cyan(tr`Strg+P / N`.padEnd(w))}zur vorigen / nächsten eigenen Nachricht springen
-  ${c.cyan(tr`Strg+G`.padEnd(w))}Nachricht im eigenen Editor schreiben ($EDITOR)
-  ${c.cyan(tr`Strg+V`.padEnd(w))}Bild aus der Zwischenablage anhängen; Bilddateien lassen sich ins Fenster ziehen
-  ${c.cyan(tr`Esc Esc`.padEnd(w))}zu einer früheren Nachricht zurück und sie ändern
-  ${c.cyan(tr`Strg+C`.padEnd(w))}laufende Antwort abbrechen (bei leerer Zeile: beenden)
-`);
+  if (q === tr`alles`) return list.forEach(topic);
+
+  // "/help /model" always means the command, "/help modell" the section
+  const t = q.startsWith("/") ? undefined : list.find((x) => x.name === q);
+  if (t) return topic(t);
+  const cmd = findCommand(q.replace(/^\//, "").split(/\s/)[0]!, ctx.custom);
+  if (!cmd) return void out(c.red(tr`Kein Thema und kein Befehl: ${clean(arg)}. Übersicht: /help\n`));
+  out(`\n${c.bold(c.cyan(usage(cmd)))}\n  ${cmd.description}\n`);
+  const others = (cmd.aliases ?? []).filter((a) => a !== cmd.name);
+  const values = (cmd.complete?.(ctx) ?? []).slice(0, 12);
+  if (values.length) {
+    out("\n");
+    columns(values.map((v) => [v.value, v.hint ?? ""]));
+  }
+  if (others.length) out(c.gray(tr`\n  Auch: ${others.map((a) => "/" + a).join(", ")}\n`));
 }
 
 function toClipboard(text: string): Promise<boolean> {

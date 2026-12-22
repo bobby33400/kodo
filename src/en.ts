@@ -8,8 +8,6 @@ export const en: Record<string, string> = {
     "\n[… diff shortened]",
   "\nneue Datei {0} ({1} Bytes)\n":
     "\nnew file {0} ({1} bytes)\n",
-  "\n{0}\n  {1}Datei an die Nachricht anhängen (mit Vorschlägen)\n  {2}Shell-Befehl direkt ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell\n  {3}bei leerer Zeile: Plan/Build wechseln\n  {4}im Menü auswählen, sonst Verlauf früherer Eingaben\n  {5}Tool-Ausgaben und Datenfluss auf- und zuklappen\n  {6}im Verlauf suchen\n  {7}zur vorigen / nächsten eigenen Nachricht springen\n  {8}Nachricht im eigenen Editor schreiben ($EDITOR)\n  {9}Bild aus der Zwischenablage anhängen; Bilddateien lassen sich ins Fenster ziehen\n  {10}zu einer früheren Nachricht zurück und sie ändern\n  {11}laufende Antwort abbrechen (bei leerer Zeile: beenden)\n":
-    "\n{0}\n  {1}attach a file to the message (with suggestions)\n  {2}run a shell command directly; its output goes to the model with the next message\n  {3}on an empty line: switch plan/build\n  {4}choose in the menu, otherwise earlier inputs\n  {5}expand and collapse tool output and data flow\n  {6}search the conversation\n  {7}jump to your previous / next message\n  {8}write the message in your own editor ($EDITOR)\n  {9}attach a picture from the clipboard; picture files can be dragged into the window\n  {10}go back to an earlier message and change it\n  {11}abort the current answer (on an empty line: quit)\n",
   "\n{0} – Terminal-Coding-Agent\n\n{1}\n  kodo                       interaktive Sitzung im aktuellen Ordner\n  kodo run \"<aufgabe>\"       einmalig ausführen und beenden\n  kodo -c                    letzte Sitzung in diesem Ordner fortsetzen\n  kodo setup                 Anbieter, API-Key und Modell einrichten\n\n{2}\n  -p, --provider <name>      anthropic | openai | eigener Anbieter aus der Konfiguration\n  -m, --model <id>           Modell, auch als \"anbieter/modell\" (z. B. firma/modell-a)\n  -e, --effort <stufe>       low | medium | high | xhigh | max\n                             (Claude: Standard high; OpenAI/kompatible: nur wenn angegeben)\n  -d, --dir <pfad>           Projektordner (Standard: aktueller Ordner)\n  -c, --continue             letzte Sitzung fortsetzen\n  -s, --session <id>         bestimmte Sitzung laden\n      --plan                 im Plan-Modus starten (nur lesen)\n      --yolo                 ohne Rückfragen arbeiten (gesperrte Befehle bleiben gesperrt)\n      --classic              zeilenweise Ansicht statt Vollbild (auch: KODO_UI=classic)\n  -h, --help\n\n{3}\n  /   Befehlsmenü ({4})\n  @   Datei anhängen      !   Shell-Befehl      Tab   Plan/Build wechseln\n\n{5}\n  Claude:  ANTHROPIC_API_KEY setzen (oder per `ant auth login` anmelden)\n  OpenAI:  OPENAI_API_KEY setzen\n  Kompatible Server (Ollama, OpenRouter, LM Studio …): zusätzlich OPENAI_BASE_URL,\n           z. B. OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder\n  Eigene Anbieter dauerhaft: ~/.kodo/config.json (gleiches Format wie opencode, siehe README)\n":
     "\n{0} – terminal coding agent\n\n{1}\n  kodo                       interactive session in the current folder\n  kodo run \"<task>\"          run once and exit\n  kodo -c                    continue the last session in this folder\n  kodo setup                 set up provider, API key and model\n\n{2}\n  -p, --provider <name>      anthropic | openai | your own provider from the configuration\n  -m, --model <id>           model, also as \"provider/model\" (e.g. company/model-a)\n  -e, --effort <level>       low | medium | high | xhigh | max\n                             (Claude: default high; OpenAI/compatible: only if given)\n  -d, --dir <path>           project folder (default: current folder)\n  -c, --continue             continue the last session\n  -s, --session <id>         load a specific session\n      --plan                 start in plan mode (read-only)\n      --yolo                 work without asking (blocked commands stay blocked)\n      --classic              line-by-line view instead of full screen (also: KODO_UI=classic)\n  -h, --help\n\n{3}\n  /   command menu ({4})\n  @   attach a file       !   shell command     Tab   switch plan/build\n\n{5}\n  Claude:  set ANTHROPIC_API_KEY (or sign in with `ant auth login`)\n  OpenAI:  set OPENAI_API_KEY\n  Compatible servers (Ollama, OpenRouter, LM Studio …): also set OPENAI_BASE_URL,\n           e.g. OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder\n  Your own providers permanently: ~/.kodo/config.json (same format as opencode, see README)\n",
   "\n… ({0} Zeilen gesamt)":
@@ -102,8 +100,6 @@ export const en: Record<string, string> = {
     "(empty file)",
   "(nur im Arbeitsspeicher, wird nirgends gespeichert)":
     "(in memory only, not stored anywhere)",
-  "(tippe / für das Auswahlmenü)":
-    "(type / for the menu)",
   "(ungültige Eingabe)":
     "(invalid input)",
   "+{0} weitere":
@@ -208,8 +204,6 @@ export const en: Record<string, string> = {
     "The file was changed by someone else in the meantime. Please read it again and retry.",
   "Durch eine Regel gesperrt (\"{0}\"). Der Befehl wurde nicht ausgeführt.":
     "Blocked by a rule (\"{0}\"). The command was not run.",
-  "Eingabe":
-    "Input",
   "Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.":
     "Input history is turned off by the admin policy.",
   "Eintrag":
@@ -486,8 +480,6 @@ export const en: Record<string, string> = {
     "[{0}]{1} · output goes to the model with your next message\n\n",
   "abgebrochen":
     "aborted",
-  "alle Befehle und Tastenkürzel anzeigen":
-    "show all commands and shortcuts",
   "alle Dateien":
     "all files",
   "alle noch nicht committeten Änderungen anzeigen (Git)":
@@ -771,7 +763,6 @@ export const en: Record<string, string> = {
   "Unterhaltung und Dateiänderungen seitdem": "Conversation and file changes since then",
   "Strg+G": "Ctrl+G",
   "Strg+V": "Ctrl+V",
-  "Esc Esc": "Esc Esc",
   "Bild": "Picture",
   "Deine Antwort auf eine Frage": "Your answer to a question",
   "Deine Antwort zum Plan": "Your answer to the plan",
@@ -886,4 +877,49 @@ export const en: Record<string, string> = {
   "{0} Agenten arbeiten": "{0} agents working",
   "Den Agenten \"{0}\" gibt es nicht. Vorhanden: {1}": "There is no agent \"{0}\". Available: {1}",
   "Der Agent \"{0}\" will das Modell \"{1}\" nutzen, das bei {2} nicht freigegeben ist. Es wird kein anderes Modell genommen.": "The agent \"{0}\" wants the model \"{1}\", which is not allowed at {2}. No other model is used instead.",
+  "[thema|befehl]": "[topic|command]",
+  "Übersicht; mit Thema oder Befehl: Einzelheiten": "overview; with a topic or command: details",
+  "alles": "all",
+  "alle Befehle und Tasten": "all commands and keys",
+  "unterhaltung": "conversation",
+  "neu anfangen, zurückgehen, nachfragen": "start over, go back, ask",
+  "arbeiten": "work",
+  "planen, umsetzen, Freigaben": "plan, build, approvals",
+  "änderungen": "changes",
+  "ansehen, zurücknehmen, prüfen, committen": "view, undo, check, commit",
+  "modell": "model",
+  "Anbieter, Modell, Denktiefe, Kosten": "provider, model, thinking effort, cost",
+  "erweitern": "extend",
+  "Skills, Sub-Agenten, eigene Befehle": "skills, sub-agents, your own commands",
+  "datenschutz": "privacy",
+  "was wohin geht und was erlaubt ist": "what goes where and what is allowed",
+  "oberfläche": "display",
+  "Farben, Sprache, Signal": "colors, language, signal",
+  "tasten": "keys",
+  "Tastenkürzel und Eingabe": "shortcuts and input",
+  "Datei anhängen; @datei#20-45 schickt nur diese Zeilen": "attach a file; @file#20-45 sends only these lines",
+  "Shell-Befehl ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell": "run a shell command; its output goes to the model with the next message",
+  "bei leerer Zeile: Plan/Build wechseln": "on an empty line: switch plan/build",
+  "laufende Antwort abbrechen": "abort the current answer",
+  "zu einer früheren Nachricht zurück und sie ändern": "go back to an earlier message and change it",
+  "abbrechen; bei leerer Zeile zweimal: beenden": "abort; twice on an empty line: quit",
+  "Strg+J": "Ctrl+J",
+  "neue Zeile": "new line",
+  "im Menü auswählen, sonst frühere Eingaben": "choose in the menu, otherwise earlier inputs",
+  "im Verlauf scrollen": "scroll the conversation",
+  "Tool-Ausgaben und Datenfluss auf- und zuklappen": "expand and collapse tool output and data flow",
+  "im Verlauf suchen": "search the conversation",
+  "zur vorigen / nächsten eigenen Nachricht": "to your previous / next message",
+  "Nachricht im eigenen Editor schreiben ($EDITOR)": "write the message in your own editor ($EDITOR)",
+  "Bild aus der Zwischenablage anhängen; Bilddateien lassen sich ins Fenster ziehen": "attach a picture from the clipboard; picture files can be dragged into the window",
+  "Strg+L": "Ctrl+L",
+  "Bildschirm neu zeichnen": "redraw the screen",
+  "Tab Modus": "Tab mode",
+  "Esc abbrechen": "Esc abort",
+  "Esc Esc zurück": "Esc Esc go back",
+  "Strg+O Details": "Ctrl+O details",
+  "Strg+F suchen": "Ctrl+F search",
+  "Mehr dazu: /help {0} · /help btw · /help alles": "More: /help {0} · /help btw · /help all",
+  "Kein Thema und kein Befehl: {0}. Übersicht: /help\n": "No such topic or command: {0}. Overview: /help\n",
+  "\n  Auch: {0}\n": "\n  Also: {0}\n",
 };
