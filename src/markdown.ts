@@ -8,8 +8,12 @@
  * Without a TTY (pipes, NO_COLOR) text passes through unchanged.
  */
 
+import { displayWidth } from "./text.ts";
+import { Highlighter } from "./highlight.ts";
+import { renderTable } from "./blocks.ts";
+import { getSink, type Sink } from "./ui.ts";
+
 const ESC = "\x1b[";
-const RESET = `${ESC}0m`;
 const style = {
   bold: (s: string) => `${ESC}1m${s}${ESC}22m`,
   italic: (s: string) => `${ESC}3m${s}${ESC}23m`,
@@ -18,41 +22,7 @@ const style = {
   gray: (s: string) => `${ESC}38;5;240m${s}${ESC}39m`,
   cyan: (s: string) => `${ESC}38;5;80m${s}${ESC}39m`, // inline code, bullets
   magenta: (s: string) => `${ESC}38;5;214m${s}${ESC}39m`, // headings (kodo amber)
-  yellow: (s: string) => `${ESC}38;5;180m${s}${ESC}39m`, // code block text
 };
-
-export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-
-const WIDE_EMOJI = /\p{Emoji_Presentation}/u;
-
-/** Display width of a string (wide CJK and emoji count as 2 columns). */
-export function displayWidth(s: string): number {
-  let w = 0;
-  let prevWasEmojiBase = false;
-  for (const ch of stripAnsi(s)) {
-    const cp = ch.codePointAt(0)!;
-    // variation selector 16 turns the previous symbol into a 2-column emoji ("⚠️")
-    if (cp === 0xfe0f) {
-      if (prevWasEmojiBase) w += 1;
-      prevWasEmojiBase = false;
-      continue;
-    }
-    if (cp < 32 || (cp >= 0x300 && cp <= 0x36f) || cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0e)) continue;
-    const wide =
-      WIDE_EMOJI.test(ch) ||
-      (cp >= 0x1100 && cp <= 0x115f) ||
-      (cp >= 0x2e80 && cp <= 0xa4cf) ||
-      (cp >= 0xac00 && cp <= 0xd7a3) ||
-      (cp >= 0xf900 && cp <= 0xfaff) ||
-      (cp >= 0xfe30 && cp <= 0xfe4f) ||
-      (cp >= 0xff00 && cp <= 0xff60) ||
-      (cp >= 0xffe0 && cp <= 0xffe6) ||
-      (cp >= 0x1f300 && cp <= 0x1faff);
-    prevWasEmojiBase = !wide && /\p{Emoji}/u.test(ch) && cp > 0xff;
-    w += wide ? 2 : 1;
-  }
-  return w;
-}
 
 /** Inline Markdown: `code`, **bold**, *italic*, ~~strike~~, [links](url). */
 export function renderInline(text: string): string {
@@ -75,9 +45,6 @@ export function renderInline(text: string): string {
 }
 
 const isTableLine = (l: string) => /^\s*\|.*\|\s*$/.test(l);
-const isTableSeparator = (l: string) => /^\s*\|?[\s:|-]+\|?\s*$/.test(l) && l.includes("-");
-
-import { getSink, type Sink } from "./ui.ts";
 
 export class MarkdownStream {
   /** set when output goes to the full-screen UI: lines are replaced there, not erased with escape codes */
@@ -85,6 +52,7 @@ export class MarkdownStream {
   private partial = "";
   private partialWidth = 0;
   private inCode = false;
+  private code = new Highlighter("");
   private table: string[] = [];
   private tableScreenRows = 0;
   readonly enabled: boolean;
@@ -103,7 +71,7 @@ export class MarkdownStream {
 
   push(delta: string) {
     if (!this.enabled) return this.write(delta);
-    const pieces = delta.replace(/\r/g, "").replace(/\t/g, "  ").split("\n");
+    const pieces = delta.replace(/\r/g, "").replace(/\t/g, "    ").split("\n");
     pieces.forEach((piece, i) => {
       if (piece) {
         this.partial += piece;
@@ -164,10 +132,8 @@ export class MarkdownStream {
     }
     const rendered = this.renderLine(line) + (newline ? "\n" : "");
     if (this.table.length) {
-      const table = renderTable(this.table, this.cols);
-      this.logical!.replaceTail!(this.tableScreenRows + 1, table + rendered);
-      this.table = [];
-      this.tableScreenRows = 0;
+      this.flushTable();
+      this.write(rendered);
     } else {
       this.logical!.replaceTail!(1, rendered);
     }
@@ -175,14 +141,16 @@ export class MarkdownStream {
 
   private flushTable() {
     if (this.logical) {
-      this.logical.replaceTail!(this.tableScreenRows + 1, renderTable(this.table, this.cols));
+      // kept as a block, so it is laid out again when the window changes
+      this.logical.replaceTail!(this.tableScreenRows + 1, "");
+      this.logical.block!({ type: "table", lines: this.table });
       this.table = [];
       this.tableScreenRows = 0;
       return;
     }
     // Move up over the raw table rows and draw the aligned table instead.
     this.write(`${ESC}${this.tableScreenRows}A\r${ESC}J`);
-    this.write(renderTable(this.table, this.cols));
+    this.write(renderTable(this.table, this.cols).join("\n") + "\n");
     this.table = [];
     this.tableScreenRows = 0;
   }
@@ -191,9 +159,10 @@ export class MarkdownStream {
     const fence = line.match(/^\s*(```|~~~)\s*([\w+#.-]*)/);
     if (fence) {
       this.inCode = !this.inCode;
+      if (this.inCode) this.code = new Highlighter(fence[2] ?? "");
       return this.inCode ? style.gray(`┌─${fence[2] ? " " + fence[2] + " " : ""}`) : style.gray("└─");
     }
-    if (this.inCode) return style.gray("│ ") + style.yellow(line);
+    if (this.inCode) return style.gray("│ ") + this.code.line(line);
 
     let m: RegExpMatchArray | null;
     if ((m = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) {
@@ -213,34 +182,3 @@ export class MarkdownStream {
     return renderInline(line);
   }
 }
-
-function renderTable(lines: string[], cols: number): string {
-  const rows = lines
-    .filter((l) => !isTableSeparator(l))
-    .map((l) =>
-      l
-        .trim()
-        .replace(/^\|/, "")
-        .replace(/\|$/, "")
-        .split(/(?<!\\)\|/)
-        .map((cell) => renderInline(cell.trim().replace(/\\\|/g, "|"))),
-    );
-  const hasHeader = lines.length > 1 && isTableSeparator(lines[1]!);
-  const n = Math.max(...rows.map((r) => r.length));
-  const widths = Array.from({ length: n }, (_, i) => Math.max(...rows.map((r) => displayWidth(r[i] ?? ""))));
-  const total = widths.reduce((a, b) => a + b, 0) + (n - 1) * 3 + 2;
-  // Too wide for the terminal: show the rows as simple lines instead.
-  if (total > cols) return rows.map((r) => r.join(style.gray(" │ "))).join("\n") + "\n";
-
-  const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - displayWidth(s)));
-  let outText = "";
-  rows.forEach((r, idx) => {
-    const cells = widths.map((w, i) => pad(r[i] ?? "", w));
-    const line = " " + cells.map((cell) => (idx === 0 && hasHeader ? style.bold(cell) : cell)).join(style.gray(" │ "));
-    outText += line + "\n";
-    if (idx === 0 && hasHeader) outText += style.gray("─" + widths.map((w) => "─".repeat(w)).join("─┼─") + "─") + "\n";
-  });
-  return outText;
-}
-
-export { RESET };

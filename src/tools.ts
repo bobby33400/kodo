@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { z } from "zod";
@@ -31,7 +32,7 @@ export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
 
 function truncate(s: string, max = MAX_OUTPUT): string {
   if (s.length <= max) return s;
-  return s.slice(0, max) + `\n… [${s.length - max} Zeichen abgeschnitten]`;
+  return s.slice(0, max) + tr`\n… [${s.length - max} Zeichen abgeschnitten]`;
 }
 
 function tool<S extends z.ZodTypeAny>(def: ToolDef<S>): ToolDef<S> {
@@ -64,12 +65,13 @@ const readFile = tool({
   describe: (i) => i.path,
   async run(i, ctx) {
     const text = await fs.readFile(await resolveInside(ctx.root, i.path), "utf8");
-    const lines = text.split("\n");
+    const lines = text.replace(/\n$/, "").split("\n");
+    if (!text) return tr`(leere Datei)`;
     const start = (i.offset ?? 1) - 1;
     const slice = lines.slice(start, start + (i.limit ?? 2000));
     const out = slice.map((l, n) => `${String(start + n + 1).padStart(6)}\t${l}`).join("\n");
-    const more = start + slice.length < lines.length ? `\n… (${lines.length} Zeilen gesamt)` : "";
-    return truncate(out + more) || "(leere Datei)";
+    const more = start + slice.length < lines.length ? tr`\n… (${lines.length} Zeilen gesamt)` : "";
+    return truncate(out + more);
   },
 });
 
@@ -91,7 +93,7 @@ const writeFile = tool({
       required: ["path", "content"],
     },
   },
-  describe: (i) => `${i.path} (${i.content.split("\n").length} Zeilen)`,
+  describe: (i) => tr`${i.path} (${i.content.split("\n").length} Zeilen)`,
   async run(i, ctx) {
     return applyChange(await planChange("write_file", i, ctx.root));
   },
@@ -158,25 +160,25 @@ export async function planChange(
   const path = relPath(root, abs);
   const before = await readOrNull(abs);
   if (name === "write_file") {
-    return { path, abs, before, after: Buffer.from(i.content!, "utf8"), result: `Geschrieben: ${path}` };
+    return { path, abs, before, after: Buffer.from(i.content!, "utf8"), result: tr`Geschrieben: ${path}` };
   }
-  if (!before) throw new Error(`Datei nicht gefunden: ${path}`);
+  if (!before) throw new Error(tr`Datei nicht gefunden: ${path}`);
   const text = before.toString("utf8");
-  if (!Buffer.from(text, "utf8").equals(before)) throw new Error("Datei ist keine UTF-8-Textdatei und kann nicht bearbeitet werden");
+  if (!Buffer.from(text, "utf8").equals(before)) throw new Error(tr`Datei ist keine UTF-8-Textdatei und kann nicht bearbeitet werden`);
   const count = text.split(i.old_string!).length - 1;
-  if (count === 0) throw new Error("old_string wurde in der Datei nicht gefunden");
+  if (count === 0) throw new Error(tr`old_string wurde in der Datei nicht gefunden`);
   if (count > 1 && !i.replace_all) {
-    throw new Error(`old_string kommt ${count}× vor – mehr Kontext angeben oder replace_all setzen`);
+    throw new Error(tr`old_string kommt ${count}× vor – mehr Kontext angeben oder replace_all setzen`);
   }
   const next = i.replace_all ? text.split(i.old_string!).join(i.new_string!) : text.replace(i.old_string!, () => i.new_string!);
-  return { path, abs, before, after: Buffer.from(next, "utf8"), result: `Bearbeitet: ${path} (${i.replace_all ? count : 1} Ersetzung(en))` };
+  return { path, abs, before, after: Buffer.from(next, "utf8"), result: tr`Bearbeitet: ${path} (${i.replace_all ? count : 1} Ersetzung(en))` };
 }
 
 /** Write exactly what was planned – unless the file changed in the meantime. */
 export async function applyChange(p: PlannedChange): Promise<string> {
   const now = await readOrNull(p.abs);
   if (now === null ? p.before !== null : !p.before?.equals(now)) {
-    throw new Error("Die Datei wurde inzwischen von jemand anderem geändert. Bitte neu lesen und erneut versuchen.");
+    throw new Error(tr`Die Datei wurde inzwischen von jemand anderem geändert. Bitte neu lesen und erneut versuchen.`);
   }
   await fs.mkdir(nodePath.dirname(p.abs), { recursive: true });
   await fs.writeFile(p.abs, p.after);
@@ -286,7 +288,7 @@ const glob = tool({
       if (re.test(rel)) hits.push(nodePath.relative(ctx.root, f));
       if (hits.length >= 500) break;
     }
-    return hits.length ? hits.sort().join("\n") : "Keine Treffer";
+    return hits.length ? hits.sort().join("\n") : tr`Keine Treffer`;
   },
 });
 
@@ -346,8 +348,8 @@ const grep = tool({
         }
       }
     }
-    const note = secret ? `\n[${secret} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]` : "";
-    return (hits.length ? truncate(hits.join("\n")) : "Keine Treffer") + note;
+    const note = secret ? tr`\n[${secret} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]` : "";
+    return (hits.length ? truncate(hits.join("\n")) : tr`Keine Treffer`) + note;
   },
 });
 
@@ -368,7 +370,7 @@ const listDir = tool({
       entries
         .map((e) => (e.isDirectory() ? e.name + "/" : e.name))
         .sort()
-        .join("\n") || "(leer)"
+        .join("\n") || tr`(leer)`
     );
   },
 });

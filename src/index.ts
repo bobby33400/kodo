@@ -1,3 +1,4 @@
+import { setLanguage, tr } from "./i18n.ts";
 import readline from "node:readline/promises";
 import { clearLine, cursorTo } from "node:readline";
 import nodePath from "node:path";
@@ -8,23 +9,25 @@ import { DEFAULT_DENY } from "./permissions.ts";
 import { resolveProvider, policyWarnings } from "./providers/resolve.ts";
 import { loadPolicy, setActivePolicy } from "./policy.ts";
 import { Agent, type Effort } from "./agent.ts";
-import { newSession, saveSession, loadSession, listSessions, storage, STORAGE_OFF_HINT, type Session } from "./session.ts";
+import { newSession, saveSession, loadSession, listSessions, storage, storageOffHint, type Session } from "./session.ts";
 import { COMMANDS, EFFORTS } from "./commands.ts";
 import { App, loadHistory, errorText } from "./app.ts";
 import { Tui } from "./tui.ts";
 import { InlineMenu } from "./menu.ts";
 import { expandMentions } from "./files.ts";
-import { banner, c, modeLabel, out, setSink } from "./ui.ts";
+import { banner, c, modeLabel, out, setSink, terminalSink } from "./ui.ts";
+import { loadPrefs } from "./prefs.ts";
+import { setTheme } from "./theme.ts";
 
-const HELP = `
+const help = () => tr`
 ${c.bold("kodo")} – Terminal-Coding-Agent
 
-${c.bold("Aufruf")}
+${c.bold(tr`Aufruf`)}
   kodo                       interaktive Sitzung im aktuellen Ordner
   kodo run "<aufgabe>"       einmalig ausführen und beenden
   kodo -c                    letzte Sitzung in diesem Ordner fortsetzen
 
-${c.bold("Optionen")}
+${c.bold(tr`Optionen`)}
   -p, --provider <name>      anthropic | openai | eigener Anbieter aus der Konfiguration
   -m, --model <id>           Modell, auch als "anbieter/modell" (z. B. firma/modell-a)
   -e, --effort <stufe>       low | medium | high | xhigh | max
@@ -37,11 +40,11 @@ ${c.bold("Optionen")}
       --classic              zeilenweise Ansicht statt Vollbild (auch: KODO_UI=classic)
   -h, --help
 
-${c.bold("In der Sitzung")}
+${c.bold(tr`In der Sitzung`)}
   /   Befehlsmenü (${COMMANDS.map((x) => "/" + x.name).join(" ")})
   @   Datei anhängen      !   Shell-Befehl      Tab   Plan/Build wechseln
 
-${c.bold("Anmeldung")}
+${c.bold(tr`Anmeldung`)}
   Claude:  ANTHROPIC_API_KEY setzen (oder per \`ant auth login\` anmelden)
   OpenAI:  OPENAI_API_KEY setzen
   Kompatible Server (Ollama, OpenRouter, LM Studio …): zusätzlich OPENAI_BASE_URL,
@@ -55,6 +58,9 @@ let activeProvider: Provider | null = null;
 for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, () => process.exit(1));
 
 async function main() {
+  const prefs = loadPrefs();
+  setTheme(prefs.theme ?? "auto");
+  setLanguage(process.env.KODO_LANG ?? prefs.language);
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -70,8 +76,8 @@ async function main() {
       help: { type: "boolean", short: "h" },
     },
   });
-  if (values.help) return void out(HELP);
-  if (values.effort && !EFFORTS.includes(values.effort as Effort)) throw new Error(`Unbekannte effort-Stufe: ${values.effort}`);
+  if (values.help) return void out(help());
+  if (values.effort && !EFFORTS.includes(values.effort as Effort)) throw new Error(tr`Unbekannte effort-Stufe: ${values.effort}`);
   const effort = (values.effort ?? "high") as Effort;
   const effortExplicit = !!values.effort;
 
@@ -83,13 +89,13 @@ async function main() {
   storage.sessions = config.storeSessions === true && (policy ? policy.allowSessionStorage : true);
   storage.history = config.storeHistory === true && (policy ? policy.allowHistory : true);
   const warnings = [...(config.warnings ?? []), ...policyWarnings(config)];
-  if (policy && config.storeSessions && !policy.allowSessionStorage) warnings.push("Sitzungsspeicherung ist durch die Admin-Richtlinie abgeschaltet.");
-  if (policy && config.storeHistory && !policy.allowHistory) warnings.push("Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.");
+  if (policy && config.storeSessions && !policy.allowSessionStorage) warnings.push(tr`Sitzungsspeicherung ist durch die Admin-Richtlinie abgeschaltet.`);
+  if (policy && config.storeHistory && !policy.allowHistory) warnings.push(tr`Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.`);
 
   const { provider, model } = resolveProvider(values.provider, values.model, config);
   activeProvider = provider;
   let session: Session = newSession(root, model);
-  if ((values.session || values.continue) && !storage.sessions) throw new Error(STORAGE_OFF_HINT);
+  if ((values.session || values.continue) && !storage.sessions) throw new Error(storageOffHint());
   if (values.session) session = await loadSession(values.session);
   else if (values.continue) session = (await listSessions(root))[0] ?? session;
   const common = {
@@ -116,7 +122,7 @@ async function main() {
     showWarnings();
     await agent.run((await expandMentions(root, prompt)).text, ac.signal);
     await saveSession(session);
-    const saved = storage.sessions ? ` · Sitzung ${session.id}` : "";
+    const saved = storage.sessions ? tr` · Sitzung ${session.id}` : "";
     out(c.gray(`\n${[agent.costString(), agent.contextString()].filter(Boolean).join(" · ")}${saved}\n`));
     return;
   }
@@ -133,13 +139,13 @@ async function main() {
     const started = tui.start();
     showWarnings();
     if (session.messages.length) {
-      out(c.gray(`Sitzung ${session.id} fortgesetzt: ${session.title}\n`));
+      out(c.gray(tr`Sitzung ${session.id} fortgesetzt: ${session.title}\n`));
       app.replay(session);
     }
     await started;
     await app.save();
     if (agent.session.messages.length && storage.sessions) {
-      out(c.gray(`Sitzung ${agent.session.id} gespeichert · fortsetzen mit: kodo -c\n`));
+      out(c.gray(tr`Sitzung ${agent.session.id} gespeichert · fortsetzen mit: kodo -c\n`));
     }
     process.exit(0);
   }
@@ -174,7 +180,7 @@ async function classicRepl(app: App, history: string[]) {
         app.toggleMode();
         clearLine(process.stdout, 0);
         cursorTo(process.stdout, 0);
-        out(c.gray("Modus: ") + modeLabel(agent.mode) + "\n");
+        out(c.gray(tr`Modus: `) + modeLabel(agent.mode) + "\n");
         rl.setPrompt(promptFor(agent));
         rl.prompt(true);
         return true;
@@ -196,8 +202,8 @@ async function classicRepl(app: App, history: string[]) {
   });
 
   banner(`${agent.opts.model} (${agent.provider.label})`, app.root, agent.mode);
-  if (!menuInstalled) out(c.gray("(Auswahlmenü in diesem Terminal nicht verfügbar – /help zeigt alle Befehle)\n"));
-  if (agent.session.messages.length) out(c.gray(`Sitzung ${agent.session.id} fortgesetzt: ${agent.session.title}\n\n`));
+  if (!menuInstalled) out(c.gray(tr`(Auswahlmenü in diesem Terminal nicht verfügbar – /help zeigt alle Befehle)\n`));
+  if (agent.session.messages.length) out(c.gray(tr`Sitzung ${agent.session.id} fortgesetzt: ${agent.session.title}\n\n`));
 
   while (!closed) {
     let line: string;
@@ -228,7 +234,7 @@ async function readStdin(): Promise<string> {
 }
 
 main().catch((e) => {
-  setSink({ write: (s) => void process.stdout.write(s) });
+  setSink(terminalSink);
   out(errorText(e, activeProvider?.describeError(e)).replace(/^\n/, ""));
   process.exit(1);
 });

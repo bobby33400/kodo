@@ -1,4 +1,5 @@
 /** Project boundary, secret files and safe terminal output. */
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -14,7 +15,7 @@ function escapes(root: string, target: string): boolean {
  */
 export async function resolveInside(root: string, p: string): Promise<string> {
   const target = nodePath.resolve(root, p);
-  if (escapes(nodePath.resolve(root), target)) throw new Error(`Pfad liegt außerhalb des Projekts: ${p}`);
+  if (escapes(nodePath.resolve(root), target)) throw new Error(tr`Pfad liegt außerhalb des Projekts: ${p}`);
   const realRoot = await fs.realpath(root);
   for (let cur = target; ; cur = nodePath.dirname(cur)) {
     let real: string;
@@ -23,12 +24,12 @@ export async function resolveInside(root: string, p: string): Promise<string> {
     } catch {
       // a link that points nowhere: writing through it would create a file elsewhere
       if (await fs.lstat(cur).then(() => true, () => false)) {
-        throw new Error(`Pfad führt über eine Verknüpfung ins Leere: ${p}`);
+        throw new Error(tr`Pfad führt über eine Verknüpfung ins Leere: ${p}`);
       }
-      if (nodePath.dirname(cur) === cur) throw new Error(`Pfad nicht auflösbar: ${p}`);
+      if (nodePath.dirname(cur) === cur) throw new Error(tr`Pfad nicht auflösbar: ${p}`);
       continue;
     }
-    if (escapes(realRoot, real)) throw new Error(`Pfad führt über eine Verknüpfung aus dem Projekt heraus: ${p}`);
+    if (escapes(realRoot, real)) throw new Error(tr`Pfad führt über eine Verknüpfung aus dem Projekt heraus: ${p}`);
     return target;
   }
 }

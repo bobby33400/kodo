@@ -1,4 +1,5 @@
 /** Git helpers: project file list, checkpoints around shell commands, diff and commit. */
+import { tr } from "./i18n.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -154,7 +155,7 @@ export async function diffText(root: string, p: PendingCommit): Promise<string> 
       const abs = nodePath.join(root, f);
       if (!(await fs.lstat(abs)).isFile()) continue;
       const buf = await fs.readFile(abs);
-      if (buf.subarray(0, 8000).includes(0) || buf.length > 200_000) text += `\nneue Datei ${f} (${buf.length} Bytes)\n`;
+      if (buf.subarray(0, 8000).includes(0) || buf.length > 200_000) text += tr`\nneue Datei ${f} (${buf.length} Bytes)\n`;
       else text += `\ndiff --git a/${f} b/${f}\nnew file\n+++ b/${f}\n${buf.toString("utf8").replace(/\n$/, "").split("\n").map((l) => "+" + l).join("\n")}\n`;
     }
   }

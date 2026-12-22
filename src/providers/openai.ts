@@ -1,3 +1,4 @@
+import { tr } from "../i18n.ts";
 import OpenAI from "openai";
 import { directFetch } from "../policy.ts";
 import type { MessageParam } from "../session.ts";
@@ -82,15 +83,15 @@ export class OpenAIProvider implements Provider {
       if (wanted.length && level !== wanted[0]) {
         if (level) {
           this.effortCap = level;
-          ui.notice(`ℹ ${this.label} unterstützt Effort „${args.effort}“ nicht – nutze „${level}“.`);
+          ui.notice(tr`ℹ ${this.label} unterstützt Effort „${args.effort}“ nicht – nutze „${level}“.`);
         } else {
           this.effortOff = true;
-          ui.notice(`ℹ ${this.label}/${args.model} unterstützt keinen Effort – wird für diese Sitzung weggelassen.`);
+          ui.notice(tr`ℹ ${this.label}/${args.model} unterstützt keinen Effort – wird für diese Sitzung weggelassen.`);
         }
       }
       break;
     }
-    if (!stream) throw new Error("Keine Antwort vom Server");
+    if (!stream) throw new Error(tr`Keine Antwort vom Server`);
 
     let text = "";
     let textStarted = false;
@@ -201,13 +202,13 @@ export class OpenAIProvider implements Provider {
   describeError(e: unknown): string | null {
     if (e instanceof OpenAI.AuthenticationError) {
       return this.label === "openai"
-        ? `OpenAI-Key ungültig oder fehlt (Server: ${this.client.baseURL}). OPENAI_API_KEY prüfen.`
-        : `Key für ${this.label} ungültig oder fehlt (Server: ${this.client.baseURL}). apiKey in der Konfiguration prüfen.`;
+        ? tr`OpenAI-Key ungültig oder fehlt (Server: ${this.client.baseURL}). OPENAI_API_KEY prüfen.`
+        : tr`Key für ${this.label} ungültig oder fehlt (Server: ${this.client.baseURL}). apiKey in der Konfiguration prüfen.`;
     }
-    if (e instanceof OpenAI.RateLimitError) return `Rate-Limit oder Guthaben erschöpft: ${e.message}`;
-    if (e instanceof OpenAI.NotFoundError) return `Modell nicht gefunden: ${e.message} (mit -m ein anderes wählen)`;
-    if (e instanceof OpenAI.APIConnectionError) return `Keine Verbindung zu ${this.client.baseURL}: ${e.message}`;
-    if (e instanceof OpenAI.APIError) return `Fehler von ${this.label} ${e.status ?? ""}: ${e.message}`;
+    if (e instanceof OpenAI.RateLimitError) return tr`Rate-Limit oder Guthaben erschöpft: ${e.message}`;
+    if (e instanceof OpenAI.NotFoundError) return tr`Modell nicht gefunden: ${e.message} (mit -m ein anderes wählen)`;
+    if (e instanceof OpenAI.APIConnectionError) return tr`Keine Verbindung zu ${this.client.baseURL}: ${e.message}`;
+    if (e instanceof OpenAI.APIError) return tr`Fehler von ${this.label} ${e.status ?? ""}: ${e.message}`;
     return null;
   }
 }

@@ -1,6 +1,8 @@
 /** Line diff for previews before a file is written. */
 import { clean } from "./safety.ts";
 import { c, theme } from "./ui.ts";
+import { Highlighter } from "./highlight.ts";
+import { expandTabs } from "./text.ts";
 
 export interface DiffLine {
   kind: " " | "+" | "-" | "…";
@@ -55,16 +57,17 @@ export function diffLines(before: string, after: string, context = 3): DiffLine[
 }
 
 /** Colored text for a diff; says how many lines are missing when it is cut. */
-export function renderDiff(lines: DiffLine[], max: number): { text: string; hidden: number } {
+export function renderDiff(lines: DiffLine[], max: number, path = ""): { text: string; hidden: number } {
   const shown = lines.slice(0, max);
   const text = shown
     .map((l) => {
       if (l.kind === "…") return c.faint("       ⋯");
-      const body = `${l.kind} ${clean(l.text).replace(/\t/g, "  ")}`;
+      // a diff shows fragments, so every line is colored on its own
+      const body = `${l.kind} ${new Highlighter(path).line(expandTabs(clean(l.text)))}`;
       const no = c.faint(String(l.no).padStart(6) + " ");
-      if (l.kind === "+") return no + c.bg(theme.diffAdd)(c.fg(157)(body));
-      if (l.kind === "-") return no + c.bg(theme.diffDel)(c.fg(217)(body));
-      return no + c.gray(body);
+      if (l.kind === "+") return no + c.bg(theme.diffAdd)(body);
+      if (l.kind === "-") return no + c.bg(theme.diffDel)(body);
+      return no + body;
     })
     .join("\n");
   return { text, hidden: lines.length - shown.length };

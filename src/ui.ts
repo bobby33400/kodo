@@ -1,5 +1,8 @@
-import { fmtBytes, shortEndpoint, type FlowRecord } from "./dataflow.ts";
+import { tr } from "./i18n.ts";
+import { fmtBytes, purposeText, shortEndpoint, type FlowRecord } from "./dataflow.ts";
 import { clean } from "./safety.ts";
+import { paint } from "./theme.ts";
+import { renderBlock, viewResult, type Block, type ResultView } from "./blocks.ts";
 
 const tty = process.stdout.isTTY && !process.env.NO_COLOR;
 const wrap = (open: string, close = "0") => (s: string) => (tty ? `\x1b[${open}m${s}\x1b[${close}m` : s);
@@ -64,9 +67,15 @@ export interface Sink {
   section?(kind: Section): void;
   /** short description of the current activity ("denkt nach", "Edit src/a.ts" …) */
   activity?(text: string): void;
+  /** something that is laid out when drawn (table, tool call, data flow) */
+  block?(b: Block): void;
+  /** result of the latest tool call */
+  result?(r: ResultView): void;
 }
 
-let sink: Sink = { write: (s) => void process.stdout.write(s) };
+/** plain terminal output in the colors of the active theme */
+export const terminalSink: Sink = { write: (s) => void process.stdout.write(tty ? paint(s) : s) };
+let sink: Sink = terminalSink;
 
 export function setSink(next: Sink) {
   sink = next;
@@ -102,13 +111,13 @@ export function banner(model: string, root: string, mode: string) {
   out(
     logoLines().join("\n") +
       "\n" +
-      `${c.gray("Modell")} ${model}  ${c.gray("Modus")} ${modeLabel(mode)}  ${c.gray("Projekt")} ${root}\n` +
-      `${c.faint("/ Befehle · @ Dateien · ! Shell · Strg+C bricht ab · Strg+D beendet")}\n\n`,
+      `${c.gray(tr`Modell`)} ${model}  ${c.gray(tr`Modus`)} ${modeLabel(mode)}  ${c.gray(tr`Projekt`)} ${root}\n` +
+      `${c.faint(tr`/ Befehle · @ Dateien · ! Shell · Strg+C bricht ab · Strg+D beendet`)}\n\n`,
   );
 }
 
 export function modeLabel(mode: string) {
-  return mode === "plan" ? c.violet("plan (nur lesen)") : c.yellow("build");
+  return mode === "plan" ? c.violet(tr`plan (nur lesen)`) : c.yellow("build");
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -125,22 +134,19 @@ export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 
 export function toolLine(name: string, summary: string) {
   const text = clean(summary);
+  if (sink.block) {
+    section("tool");
+    return sink.block({ type: "tool", label: toolLabel(name), text });
+  }
   const short = text.length > 120 ? text.slice(0, 117) + "…" : text;
   section("tool");
   out(`\n${c.cyan("▸")} ${c.bold(c.cyan(toolLabel(name)))}  ${c.gray(short.replace(/\n/g, " ⏎ "))}\n`);
 }
 
-export function toolResultLine(result: string, isError: boolean) {
-  const lines = clean(result).replace(/\n+$/, "").split("\n");
-  const preview = lines.slice(0, 4).map((l) => (l.length > 150 ? l.slice(0, 147) + "…" : l));
-  const body = preview
-    .map((l, i) => {
-      const gutter = i === 0 ? (isError ? c.red("  ✗ ") : c.faint("  ⎿ ")) : "    ";
-      return gutter + (isError ? c.red(l) : c.gray(l));
-    })
-    .join("\n");
-  const more = lines.length > 4 ? "\n" + c.faint(`    … ${lines.length - 4} weitere Zeilen`) : "";
-  out(body + more + "\n");
+export function toolResultLine(result: string, isError: boolean, tool = "") {
+  const view = viewResult(tool, result, isError);
+  if (sink.result) return sink.result(view);
+  out(renderBlock({ type: "output", result: view }, process.stdout.columns || 100, false).join("\n") + "\n");
 }
 
 /**
@@ -148,12 +154,18 @@ export function toolResultLine(result: string, isError: boolean) {
  * "↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Datei src/app.ts (2,1 KB), Nachricht (96 B)   gesamt 14,2 KB"
  */
 export function flowLine(r: FlowRecord) {
+  if (sink.block) {
+    section("plain");
+    const what = r.purpose === "Antwort" ? "" : `${purposeText(r.purpose)} · `;
+    const items = r.items.map((i) => ({ label: clean(i.label), short: clean(i.short ?? i.label), size: fmtBytes(i.bytes) }));
+    return sink.block({ type: "flow", head: `${what}${r.target} · ${shortEndpoint(r.endpoint)}`, items, total: fmtBytes(r.totalBytes) });
+  }
   const shown = r.items.slice(0, 3).map((i) => `${i.label} (${fmtBytes(i.bytes)})`);
-  if (r.items.length > 3) shown.push(`+${r.items.length - 3} weitere`);
-  const what = r.purpose === "Antwort" ? "" : `${r.purpose} · `;
+  if (r.items.length > 3) shown.push(tr`+${r.items.length - 3} weitere`);
+  const what = r.purpose === "Antwort" ? "" : `${purposeText(r.purpose)} · `;
   section("plain");
   out(
     `\n${c.faint("↗")} ${c.gray(`${what}${r.target} · ${shortEndpoint(r.endpoint)} · ${r.model}`)}` +
-      `${c.faint("   neu: ")}${c.gray(clean(shown.join(", ")) || "–")}${c.faint(`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
+      `${c.faint(tr`   neu: `)}${c.gray(clean(shown.join(", ")) || "–")}${c.faint(tr`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
   );
 }

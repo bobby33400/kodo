@@ -1,3 +1,4 @@
+import { tr } from "../i18n.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { OpenAIProvider } from "./openai.ts";
 import type { Provider } from "./types.ts";
@@ -27,7 +28,7 @@ export function allowedModels(cfg: KodoConfig): { provider: string; model: strin
 function notAllowed(what: string, cfg: KodoConfig): Error {
   const list = allowedModels(cfg).map((a) => `${a.provider}/${a.model}`);
   return new Error(
-    `${what} ist nicht freigegeben. Erlaubt sind nur die Modelle aus ${configPaths(".")[0]}: ${list.join(", ") || "(keine)"}`,
+    tr`${what} ist nicht freigegeben. Erlaubt sind nur die Modelle aus ${configPaths(".")[0]}: ${list.join(", ") || tr`(keine)`}`,
   );
 }
 
@@ -44,11 +45,11 @@ export function resolveProvider(flag: string | undefined, modelFlag: string | un
   const custom = (id: string, model?: string) => {
     const p = customProvider(cfg, id)!;
     if (restricted && !p.models.length) {
-      throw new Error(`Für Anbieter "${id}" sind in der Konfiguration keine Modelle eingetragen ("models").`);
+      throw new Error(tr`Für Anbieter "${id}" sind in der Konfiguration keine Modelle eingetragen ("models").`);
     }
     const m = model ?? p.models[0];
-    if (!m) throw new Error(`Für Anbieter "${id}" ist kein Modell angegeben (-m oder "models" in der Konfiguration).`);
-    if (restricted && !p.models.includes(m)) throw notAllowed(`Modell "${id}/${m}"`, cfg);
+    if (!m) throw new Error(tr`Für Anbieter "${id}" ist kein Modell angegeben (-m oder "models" in der Konfiguration).`);
+    if (restricted && !p.models.includes(m)) throw notAllowed(tr`Modell "${id}/${m}"`, cfg);
     return {
       provider: new OpenAIProvider({ label: p.label, baseURL: p.baseURL, apiKey: p.apiKey, defaultModel: m, contextLimits: p.contextLimits }),
       model: m,
@@ -65,9 +66,9 @@ export function resolveProvider(flag: string | undefined, modelFlag: string | un
       const m = modelFlag?.startsWith(flag + "/") ? modelFlag.slice(flag.length + 1) : modelFlag;
       return custom(flag, m);
     }
-    if (restricted) throw notAllowed(`Anbieter "${flag}"`, cfg);
+    if (restricted) throw notAllowed(tr`Anbieter "${flag}"`, cfg);
     if (flag === "anthropic" || flag === "openai") return builtin(flag, modelFlag);
-    throw new Error(`Unbekannter Anbieter: ${flag} (verfügbar: anthropic, openai). Eigene Anbieter in ${configPaths(".")[0]} eintragen.`);
+    throw new Error(tr`Unbekannter Anbieter: ${flag} (verfügbar: anthropic, openai). Eigene Anbieter in ${configPaths(".")[0]} eintragen.`);
   }
 
   const spec = modelFlag ?? process.env.KODO_MODEL ?? cfg.model;
@@ -83,10 +84,10 @@ export function resolveProvider(flag: string | undefined, modelFlag: string | un
       // a bare model name is fine if exactly one configured provider lists it
       const matches = allowedModels(cfg).filter((a) => a.model === spec);
       if (matches.length === 1) return custom(matches[0]!.provider, spec);
-      throw notAllowed(`Modell "${spec}"`, cfg);
+      throw notAllowed(tr`Modell "${spec}"`, cfg);
     }
     const first = allowedModels(cfg)[0];
-    if (!first) throw new Error(`In ${configPaths(".")[0]} ist bei keinem Anbieter ein Modell eingetragen ("models").`);
+    if (!first) throw new Error(tr`In ${configPaths(".")[0]} ist bei keinem Anbieter ein Modell eingetragen ("models").`);
     return custom(first.provider, first.model);
   }
 
@@ -118,18 +119,18 @@ function policyList(policy: Policy): string {
 }
 
 function notAllowedByPolicy(what: string, policy: Policy): PolicyError {
-  return new PolicyError(`${what} ist durch die Admin-Richtlinie nicht freigegeben. Erlaubt: ${policyList(policy)}`);
+  return new PolicyError(tr`${what} ist durch die Admin-Richtlinie nicht freigegeben. Erlaubt: ${policyList(policy)}`);
 }
 
 /** Build a provider that can only talk to the endpoint the admin allowed. */
 function policyProvider(pp: PolicyProvider, model: string, cfg: KodoConfig) {
-  if (!pp.models.includes(model)) throw new PolicyError(`Modell "${pp.id}/${model}" ist durch die Admin-Richtlinie nicht freigegeben.`);
+  if (!pp.models.includes(model)) throw new PolicyError(tr`Modell "${pp.id}/${model}" ist durch die Admin-Richtlinie nicht freigegeben.`);
   const apiKey = userApiKey(cfg, pp.id) ?? (pp.apiKeyEnv ? process.env[pp.apiKeyEnv]?.trim() || undefined : undefined);
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(pp.baseURL + "/");
   if (!apiKey && !local) {
     throw new Error(
-      `Kein API-Key für "${pp.name}". Trag ihn in ~/.kodo/config.json unter provider.${pp.id}.options.apiKey ein` +
-        (pp.apiKeyEnv ? ` oder setze ${pp.apiKeyEnv}.` : "."),
+      tr`Kein API-Key für "${pp.name}". Trag ihn in ~/.kodo/config.json unter provider.${pp.id}.options.apiKey ein` +
+        (pp.apiKeyEnv ? tr` oder setze ${pp.apiKeyEnv}.` : "."),
     );
   }
   const common = { id: pp.id, label: pp.name, baseURL: pp.baseURL, apiKey, defaultModel: model, fetch: guardedFetch(pp.baseURL) };
@@ -150,7 +151,7 @@ function resolveWithPolicy(policy: Policy, flag: string | undefined, modelFlag: 
 
   if (flag) {
     const pp = byId(flag);
-    if (!pp) throw notAllowedByPolicy(`Anbieter "${flag}"`, policy);
+    if (!pp) throw notAllowedByPolicy(tr`Anbieter "${flag}"`, policy);
     const m = modelFlag?.startsWith(flag + "/") ? modelFlag.slice(flag.length + 1) : modelFlag;
     return policyProvider(pp, m ?? pp.models[0]!, cfg);
   }
@@ -167,7 +168,7 @@ function resolveWithPolicy(policy: Policy, flag: string | undefined, modelFlag: 
   };
 
   const explicit = modelFlag ?? process.env.KODO_MODEL;
-  if (explicit) return pick(explicit) ?? (() => { throw notAllowedByPolicy(`Modell "${explicit}"`, policy); })();
+  if (explicit) return pick(explicit) ?? (() => { throw notAllowedByPolicy(tr`Modell "${explicit}"`, policy); })();
   if (cfg.model) {
     const r = pick(cfg.model);
     if (r) return r;
@@ -185,13 +186,13 @@ export function policyWarnings(cfg: KodoConfig): string[] {
   for (const [id, p] of Object.entries(cfg.provider ?? {})) {
     const pp = policy.providers.find((x) => x.id === id);
     const url = p.options?.baseURL ?? p.baseURL;
-    if (!pp) warnings.push(`Anbieter "${id}" aus ~/.kodo/config.json wird ignoriert – nicht in der Admin-Richtlinie.`);
+    if (!pp) warnings.push(tr`Anbieter "${id}" aus ~/.kodo/config.json wird ignoriert – nicht in der Admin-Richtlinie.`);
     else if (url && url.replace(/\/+$/, "") !== pp.baseURL) {
-      warnings.push(`Adresse für "${id}" aus ~/.kodo/config.json wird ignoriert – es gilt ${pp.baseURL} aus der Admin-Richtlinie.`);
+      warnings.push(tr`Adresse für "${id}" aus ~/.kodo/config.json wird ignoriert – es gilt ${pp.baseURL} aus der Admin-Richtlinie.`);
     }
   }
   if (cfg.model && !modelChoices(cfg).some((m) => m.value === cfg.model || m.value.endsWith("/" + cfg.model))) {
-    warnings.push(`Modell "${cfg.model}" aus der Konfiguration ist nicht freigegeben – es gilt der Standard der Admin-Richtlinie.`);
+    warnings.push(tr`Modell "${cfg.model}" aus der Konfiguration ist nicht freigegeben – es gilt der Standard der Admin-Richtlinie.`);
   }
   return warnings;
 }

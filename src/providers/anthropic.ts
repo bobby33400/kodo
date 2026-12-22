@@ -1,3 +1,4 @@
+import { tr } from "../i18n.ts";
 import Anthropic from "@anthropic-ai/sdk";
 import { directFetch } from "../policy.ts";
 import type { CompleteArgs, Completion, Provider, StopReason, StreamUI } from "./types.ts";
@@ -107,11 +108,11 @@ export class AnthropicProvider implements Provider {
   describeError(e: unknown): string | null {
     const noCredentials = e instanceof Error && e.message.includes("Could not resolve authentication method");
     if (e instanceof Anthropic.AuthenticationError || noCredentials) {
-      return "Nicht angemeldet: ANTHROPIC_API_KEY setzen oder `ant auth login` ausführen.";
+      return tr`Nicht angemeldet: ANTHROPIC_API_KEY setzen oder \`ant auth login\` ausführen.`;
     }
-    if (e instanceof Anthropic.RateLimitError) return "Rate-Limit erreicht – kurz warten und erneut versuchen.";
-    if (e instanceof Anthropic.NotFoundError) return `Modell oder Endpunkt nicht gefunden: ${e.message}`;
-    if (e instanceof Anthropic.APIError) return `API-Fehler ${e.status ?? ""}: ${e.message}`;
+    if (e instanceof Anthropic.RateLimitError) return tr`Rate-Limit erreicht – kurz warten und erneut versuchen.`;
+    if (e instanceof Anthropic.NotFoundError) return tr`Modell oder Endpunkt nicht gefunden: ${e.message}`;
+    if (e instanceof Anthropic.APIError) return tr`API-Fehler ${e.status ?? ""}: ${e.message}`;
     return null;
   }
 }

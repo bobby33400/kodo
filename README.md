@@ -4,15 +4,18 @@ Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Cla
 
 ## Oberfläche
 
-`kodo` startet eine **Vollbild-Oberfläche im Terminal** – angelehnt an opencode, aber mit eigenem Look:
+`kodo` startet eine **Vollbild-Oberfläche im Terminal**:
 
-- **Startbildschirm** mit Logo im Farbverlauf, Modell, Projekt und den wichtigsten Tasten
-- **Verlauf in Blöcken:** deine Nachrichten hinterlegt mit Akzentbalken, Antworten eingerückt, Denken kursiv mit `┊`-Linie, Tool-Aufrufe kompakt (`▸ Edit  src/app.ts`, darunter `⎿ Ergebnis`), Diffs mit rotem/grünem Hintergrund
-- **Eingabefeld mit Rahmen** und Modus-Abzeichen: `BUILD` (bernstein), `PLAN` (violett), `FREIGABE` (koralle) bei Rückfragen
-- **Statusleiste** mit Spinner und aktueller Tätigkeit („denkt nach“, „Edit src/app.ts“ …) sowie Kontext-Balken und Kosten
-- **Seitenleiste** ab 120 Spalten: Sitzung, Modell, Modus, Kontext, Verbrauch und alle geänderten Dateien (`+` neu, `~` geändert)
+- **Startbildschirm** mit Logo, Modell, Ziel der Anfragen und den wichtigsten Tasten
+- **Verlauf in Blöcken:** eigene Nachrichten hinterlegt, Tool-Aufrufe in je einer Zeile (`▸ Read  src/app.ts · 40 Zeilen`), Code und Diffs mit Syntaxfarben, Tabellen passen sich der Fensterbreite an
+- **Datenfluss in einer Zeile:** `↗ Firmen-KI · ki.example.com/v1 · app.ts, format.ts · 5,8 KB`; Einzelheiten mit Strg+O oder `/datenfluss`
+- **Freigaben zum Auswählen:** ↑ ↓ und Enter, oder `j`, `i`, `n` tippen. Vorausgewählt ist nichts.
+- **Statusleiste** mit aktueller Tätigkeit und Dauer; **Seitenleiste** ab 120 Spalten mit Modell, Kontext, Verbrauch und geänderten Dateien
 
-Farben: 256-Farben-Palette (läuft auch im macOS-Terminal). Bernstein = build, Violett = plan, Türkis = Tools.
+**Farbschemata:** `/theme auto|dark|light|ocean|forest|mono`. `auto` richtet sich nach dem Hintergrund des Terminals.
+**Sprache / Language:** `/language en` stellt die Oberfläche auf Englisch, `/language de` auf Deutsch. Auch: `KODO_LANG=en`.
+**Signal:** Liegt das Fenster im Hintergrund, meldet sich kodo mit einem Ton (und je nach Terminal einer Mitteilung), wenn es eine Freigabe braucht oder fertig ist. `/notify off` schaltet das ab.
+kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
 
 | Taste | Wirkung |
 |---|---|
@@ -24,9 +27,12 @@ Farben: 256-Farben-Palette (läuft auch im macOS-Terminal). Bernstein = build, V
 | PgUp / PgDn, Mausrad, Shift+↑↓ | im Verlauf scrollen; Esc oder Ende springt zurück nach unten |
 | Esc | laufende Antwort abbrechen |
 | Strg+C | abbrechen; bei leerer Eingabe: beenden |
+| Strg+O | Tool-Ausgaben und Datenfluss auf- und zuklappen |
+| Strg+F | im Verlauf suchen, auch in zugeklappten Ausgaben (↑ ältere, ↓ neuere Treffer, Esc beendet) |
+| Strg+P / Strg+N | zur vorigen / nächsten eigenen Nachricht |
 | Strg+L | Bildschirm neu zeichnen |
 
-Rückfragen („Erlauben?“) beantwortest du direkt im Eingabefeld: `j`, `i`, `n` oder Feedback, dann Enter.
+Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `j`/`i`/`n` (englisch `y`/`a`/`n`) und Enter oder mit Feedback als Text.
 
 Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste** (je nach Terminal auch **Fn**) – oder nutzt `/copy`. Ohne Mausrad-Abfangen: `KODO_MOUSE=0 kodo`. Die alte zeilenweise Ansicht gibt es mit `kodo --classic` (oder `KODO_UI=classic`).
 
@@ -225,6 +231,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/yolo` | Rückfragen vor Änderungen an/aus |
 | `/datenfluss` | welche Daten an welchen Dienst gingen |
 | `/richtlinie` | Admin-Freigabeliste und Speicher-Einstellungen |
+| `/theme`, `/language`, `/notify` | Farbschema, Sprache, Signal |
 | `/cost` | Tokens, Kosten und Kontext-Auslastung |
 | `/exit` | beenden |
 
@@ -237,6 +244,9 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | Datei | Inhalt |
 |---|---|
 | `src/index.ts` | CLI-Optionen, Start der Oberfläche, `kodo run`, klassische Ansicht |
+| `src/transcript.ts`, `src/blocks.ts`, `src/text.ts` | Verlauf, Blöcke (Tabellen, Tools, Datenfluss), Umbruch |
+| `src/theme.ts`, `src/highlight.ts` | Farbschemata, Syntaxfarben |
+| `src/i18n.ts`, `src/en.ts` | Deutsch und Englisch: Texte stehen als tr`…` im Code, `en.ts` enthält die Übersetzung |
 | `src/tui.ts` | Vollbild-Oberfläche: Startbildschirm, Verlauf in Blöcken, Eingabefeld, Menü, Statusleiste, Seitenleiste |
 | `src/ui.ts` | Farbpalette, Logo und Ausgabe-Bausteine (Tool-Zeilen, Diffs) |
 | `src/app.ts` | Sitzungslogik für beide Oberflächen: senden, Befehle, `!`-Shell, Abbrechen |

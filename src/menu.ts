@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import { cursorTo } from "node:readline";
 import type { Interface } from "node:readline";
 
@@ -170,9 +171,9 @@ export class InlineMenu {
       return idx === this.selected ? `\x1b[7m${text.padEnd(Math.min(cols - 2, 60))}\x1b[0m` : `\x1b[90m${text}\x1b[0m`;
     });
     if (this.items.length > visible.length) {
-      lines.push(`\x1b[90m  ${this.selected + 1}/${this.items.length} · ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\x1b[0m`);
+      lines.push(tr`\x1b[90m  ${this.selected + 1}/${this.items.length} · ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\x1b[0m`);
     } else {
-      lines.push(`\x1b[90m  ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\x1b[0m`);
+      lines.push(tr`\x1b[90m  ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\x1b[0m`);
     }
 
     const n = lines.length;

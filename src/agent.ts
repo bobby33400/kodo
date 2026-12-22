@@ -1,3 +1,4 @@
+import { language, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -43,8 +44,10 @@ export interface AgentOptions {
 export interface AskInfo {
   /** short title, e.g. "Bash ausführen?" */
   label: string;
-  /** possible answers, shown as a hint */
-  hint: string;
+  /** answers to choose from */
+  options: { key: string; text: string }[];
+  /** what typing something else means, e.g. "oder Feedback tippen" */
+  other: string;
   signal?: AbortSignal;
 }
 
@@ -64,9 +67,9 @@ const PREVIEW_LINES = 200;
 /** compact automatically once the conversation uses this share of the context window */
 const AUTO_COMPACT_AT = 0.85;
 
-const SUMMARY_HEADER = "[Zusammenfassung der bisherigen Unterhaltung – der ältere Verlauf wurde komprimiert, um Platz zu sparen]";
+const summaryHeader = () => tr`[Zusammenfassung der bisherigen Unterhaltung – der ältere Verlauf wurde komprimiert, um Platz zu sparen]`;
 
-const COMPACT_PROMPT = `Fasse die bisherige Unterhaltung so zusammen, dass die Arbeit in einem neuen Kontext nahtlos weitergehen kann. Rufe dafür keine Tools auf. Schreibe in der Sprache des Benutzers und sei konkret (Dateipfade, Funktionsnamen, Fehlermeldungen, Befehle).
+const compactPrompt = () => tr`Fasse die bisherige Unterhaltung so zusammen, dass die Arbeit in einem neuen Kontext nahtlos weitergehen kann. Rufe dafür keine Tools auf. Schreibe in der Sprache des Benutzers und sei konkret (Dateipfade, Funktionsnamen, Fehlermeldungen, Befehle).
 
 Gliederung:
 1. Ziel und Anfragen des Benutzers (inkl. der aktuellen, noch offenen Anfrage)
@@ -85,11 +88,19 @@ const SILENT_UI: StreamUI = {
   notice() {},
 };
 
+export const yesKey = () => (language() === "en" ? "y" : "j");
+
+/** Ask with the choices spelled out for the line-by-line interface. */
+export function askUser(ask: NonNullable<AgentOptions["ask"]>, info: AskInfo): Promise<string> {
+  const hint = [...info.options.map((o) => `${o.key} ${o.text}`), info.other].join(" · ");
+  return ask(c.yellow(`  ${info.label} [${hint}]: `), info);
+}
+
 /** The chosen model could not be reached. The request is not sent anywhere else. */
 export class UnavailableError extends Error {
   detail: string;
   constructor(detail: string) {
-    super("Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet.");
+    super(tr`Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet.`);
     this.name = "UnavailableError";
     this.detail = detail;
   }
@@ -281,9 +292,9 @@ export class Agent {
     const fmt = fmtTokens;
     const approx = this.contextEstimated ? "≈" : "";
     const limit = this.contextLimit;
-    if (!limit) return `Kontext ${approx}${fmt(this.contextTokens)}`;
+    if (!limit) return tr`Kontext ${approx}${fmt(this.contextTokens)}`;
     const pct = Math.round((this.contextTokens / limit) * 100);
-    const text = `Kontext ${approx}${fmt(this.contextTokens)} / ${fmt(limit)} (${pct} %)`;
+    const text = tr`Kontext ${approx}${fmt(this.contextTokens)} / ${fmt(limit)} (${pct} %)`;
     return pct >= AUTO_COMPACT_AT * 100 - 10 ? c.yellow(text) : text;
   }
 
@@ -308,8 +319,8 @@ export class Agent {
     for (let attempt = 0; attempt < 4; attempt++) {
       const req = copyMessages(history);
       if ((req.at(-1)?.role as string) === "system") req.pop();
-      closeDangling(req, "Abgebrochen");
-      appendUser(req, COMPACT_PROMPT);
+      closeDangling(req, tr`Abgebrochen`);
+      appendUser(req, compactPrompt());
       try {
         const res = await this.request(
           { model: this.opts.model, effort: "low", effortExplicit: false, system, tools, messages: req },
@@ -330,13 +341,13 @@ export class Agent {
         if (!history.length) throw err;
       }
     }
-    if (!summary) throw new Error("Das Modell hat keine Zusammenfassung geliefert.");
+    if (!summary) throw new Error(tr`Das Modell hat keine Zusammenfassung geliefert.`);
 
     const before = this.contextTokens;
     this.session.messages.length = 0;
     this.session.messages.push({
       role: "user",
-      content: [{ type: "text", text: `${SUMMARY_HEADER}\n\n${summary}` }],
+      content: [{ type: "text", text: `${summaryHeader()}\n\n${summary}` }],
     });
     this.modeSent = null;
     this.contextTokens = Math.round((system.length + summary.length) / 3.5);
@@ -370,7 +381,7 @@ export class Agent {
 
   costString(): string {
     const u = this.usage;
-    const tok = `${u.input + u.cacheRead + u.cacheWrite} in (${u.cacheRead} aus Cache) · ${u.output} out`;
+    const tok = tr`${u.input + u.cacheRead + u.cacheWrite} in (${u.cacheRead} aus Cache) · ${u.output} out`;
     const p = PRICES[this.opts.model];
     if (!p) return tok;
     const usd = (u.input * p[0] + u.cacheWrite * p[0] * 1.25 + u.cacheRead * p[2] + u.output * p[1]) / 1e6;
@@ -481,7 +492,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
     if (kept.length) this.undoStack.push(kept);
     if (restored.length) {
       this.addContext(
-        `[Hinweis von kodo: Der Benutzer hat mit /undo Dateiänderungen deiner letzten Antwort rückgängig gemacht: ${restored.join(", ")}. Diese Dateien sind wieder im vorherigen Zustand.]`,
+        tr`[Hinweis von kodo: Der Benutzer hat mit /undo Dateiänderungen deiner letzten Antwort rückgängig gemacht: ${restored.join(", ")}. Diese Dateien sind wieder im vorherigen Zustand.]`,
       );
     }
     return { restored, conflicts: kept.map((k) => k.path) };
@@ -513,7 +524,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
 
   async run(userText: string, signal: AbortSignal): Promise<void> {
     this.turnChanges = [];
-    if (this.needsCompaction()) await this.autoCompact(signal, "Kontext fast voll");
+    if (this.needsCompaction()) await this.autoCompact(signal, tr`Kontext fast voll`);
     try {
       await this.runTurn(userText, signal);
     } finally {
@@ -525,9 +536,9 @@ Date: ${new Date().toISOString().slice(0, 10)}
   }
 
   private async autoCompact(signal: AbortSignal, reason: string) {
-    out(c.yellow(`\n⟲ ${reason} – komprimiere den bisherigen Verlauf …\n`));
+    out(c.yellow(tr`\n⟲ ${reason} – komprimiere den bisherigen Verlauf …\n`));
     const r = await this.compact(signal);
-    if (r) out(c.gray(`✓ Verlauf zusammengefasst (${fmtTokens(r.before)} → ≈${fmtTokens(r.after)} Tokens)\n`));
+    if (r) out(c.gray(tr`✓ Verlauf zusammengefasst (${fmtTokens(r.before)} → ≈${fmtTokens(r.after)} Tokens)\n`));
   }
 
   private announceMode() {
@@ -541,7 +552,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
   }
 
   private async runTurn(userText: string, signal: AbortSignal): Promise<void> {
-    this.closeDanglingToolUses("Vom Benutzer abgebrochen");
+    this.closeDanglingToolUses(tr`Vom Benutzer abgebrochen`);
     if (this.pending.length) {
       userText = [...this.pending, userText].join("\n\n");
       this.pending = [];
@@ -570,7 +581,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
           inThinking = true;
           out("\n");
           section("thinking");
-          activity("denkt nach");
+          activity(tr`denkt nach`);
           out(c.gray("✻ "));
         },
         thinking: (d) => {
@@ -582,7 +593,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
           if (inThinking) out("\n");
           inThinking = false;
           section("assistant");
-          activity("schreibt");
+          activity(tr`schreibt`);
           out("\n");
         },
         text: (d) => {
@@ -592,7 +603,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
         toolStart: (name) => {
           md.flush();
           inThinking = false;
-          activity(`bereitet ${toolLabel(name)} vor`);
+          activity(tr`bereitet ${toolLabel(name)} vor`);
           // without a status bar, show progress in the output
           if (!hasActivityBar()) out(c.gray(`\n… ${name}`));
         },
@@ -602,7 +613,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
           out(c.yellow(`\n${msg}\n`));
         },
       };
-      activity("wartet auf Antwort");
+      activity(tr`wartet auf Antwort`);
       try {
         message = await this.request(
           { model: this.opts.model, effort: this.opts.effort, effortExplicit: !!this.opts.effortExplicit, system, tools, messages: this.messages },
@@ -614,7 +625,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
       } catch (err) {
         md.flush();
         if (this.provider.isAbort(err) || signal.aborted) {
-          out(c.yellow("\n⏹ abgebrochen\n"));
+          out(c.yellow(tr`\n⏹ abgebrochen\n`));
           return;
         }
         // blocked by policy or model unreachable: stop clearly, never retry elsewhere
@@ -622,14 +633,14 @@ Date: ${new Date().toISOString().slice(0, 10)}
         // Conversation no longer fits: summarize it once and carry on.
         if (this.provider.isContextOverflow(err) && !compacted) {
           compacted = true;
-          await this.autoCompact(signal, "Kontext voll");
-          appendUser(this.messages, "Fahre jetzt mit der aktuellen Aufgabe aus der Zusammenfassung fort.");
+          await this.autoCompact(signal, tr`Kontext voll`);
+          appendUser(this.messages, tr`Fahre jetzt mit der aktuellen Aufgabe aus der Zusammenfassung fort.`);
           this.announceMode();
           continue;
         }
         // Unparseable streamed tool input or a dropped connection: re-issue the turn.
         if (this.provider.isRetryable(err) && retries++ < 2) {
-          out(c.yellow(`\n↻ Verbindung/Tool-Eingabe fehlerhaft, neuer Versuch …\n`));
+          out(c.yellow(tr`\n↻ Verbindung/Tool-Eingabe fehlerhaft, neuer Versuch …\n`));
           continue;
         }
         throw err;
@@ -644,7 +655,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
       this.contextEstimated = false;
 
       if (message.stopReason === "refusal") {
-        out(c.red("\n✖ Das Modell hat diese Anfrage abgelehnt.\n"));
+        out(c.red(tr`\n✖ Das Modell hat diese Anfrage abgelehnt.\n`));
         // The refused turn is not added to history, so the user can rephrase.
         return;
       }
@@ -655,7 +666,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
 
       const toolUses = message.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
       if (toolUses.length && message.stopReason === "max_tokens") {
-        out(c.red("\n✖ Antwort am Token-Limit abgeschnitten – Tool-Aufruf wird nicht ausgeführt.\n"));
+        out(c.red(tr`\n✖ Antwort am Token-Limit abgeschnitten – Tool-Aufruf wird nicht ausgeführt.\n`));
         return;
       }
 
@@ -665,7 +676,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
         const report = await this.runChecks(signal);
         if (!report || signal.aborted) return;
         if (++checkRounds > MAX_CHECK_ROUNDS) {
-          out(c.yellow(`\n⚠ Prüfung schlägt nach ${MAX_CHECK_ROUNDS} Korrekturversuchen weiter fehl.\n`));
+          out(c.yellow(tr`\n⚠ Prüfung schlägt nach ${MAX_CHECK_ROUNDS} Korrekturversuchen weiter fehl.\n`));
           return;
         }
         this.pushUser(report);
@@ -675,18 +686,18 @@ Date: ${new Date().toISOString().slice(0, 10)}
       const results: ToolResult[] = [];
       for (const use of toolUses) {
         if (signal.aborted) {
-          results.push({ type: "tool_result", tool_use_id: use.id, content: "Vom Benutzer abgebrochen", is_error: true });
+          results.push({ type: "tool_result", tool_use_id: use.id, content: tr`Vom Benutzer abgebrochen`, is_error: true });
           continue;
         }
         results.push(await this.execTool(use, signal));
       }
       this.messages.push({ role: "user", content: results });
       if (signal.aborted) {
-        out(c.yellow("\n⏹ abgebrochen\n"));
+        out(c.yellow(tr`\n⏹ abgebrochen\n`));
         return;
       }
     }
-    out(c.yellow(`\n⚠ Maximal ${MAX_TOOL_ROUNDS} Tool-Runden erreicht.\n`));
+    out(c.yellow(tr`\n⚠ Maximal ${MAX_TOOL_ROUNDS} Tool-Runden erreicht.\n`));
   }
 
   private async execTool(use: ToolUseBlock, signal: AbortSignal): Promise<ToolResult> {
@@ -698,19 +709,19 @@ Date: ${new Date().toISOString().slice(0, 10)}
     const def: ToolDef<any> | undefined = ALL_TOOLS.find((t) => t.name === use.name);
     if (!def) {
       toolLine(use.name, "");
-      return err(`Unbekanntes Tool: ${use.name}`);
+      return err(tr`Unbekanntes Tool: ${use.name}`);
     }
     // Streamed tool input is not validated server-side: validate before running.
     const parsed = def.schema.safeParse(use.input);
     if (!parsed.success) {
-      toolLine(use.name, "(ungültige Eingabe)");
+      toolLine(use.name, tr`(ungültige Eingabe)`);
       return err(JSON.stringify({ INVALID_INPUT: parsed.error.issues.map((i: { message: string }) => i.message), input: use.input }));
     }
     const input = parsed.data;
     toolLine(def.name, def.describe(input));
 
     if (def.mutating && this.mode === "plan") {
-      return err("Im Plan-Modus nicht erlaubt (nur lesende Tools). Schlage die Änderung stattdessen vor.");
+      return err(tr`Im Plan-Modus nicht erlaubt (nur lesende Tools). Schlage die Änderung stattdessen vor.`);
     }
 
     try {
@@ -720,7 +731,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
         const secret = await isSensitiveFile(this.root, plan.abs);
         const verdict = await this.permit({
           label: `${toolLabel(def.name)} ${plan.path}?`,
-          remember: secret ? undefined : { key: "files", text: "alle Dateien" },
+          remember: secret ? undefined : { key: "files", text: tr`alle Dateien` },
           preview: (all) => this.previewChange(plan, all),
           secret,
           signal,
@@ -730,7 +741,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
         result = await applyChange(plan);
         this.record({ path: plan.path, before: plan.before, after: plan.after });
       } else if (def.name === "bash") {
-        const verdict = await this.permitCommand(input.command, "Bash ausführen?", signal);
+        const verdict = await this.permitCommand(input.command, tr`Bash ausführen?`, signal);
         if (verdict !== true) return err(verdict);
         activity(`Bash ${clean(input.command).split("\n")[0]!.slice(0, 60)}`);
         result = execText(await this.exec(input.command, signal, Math.min(input.timeout_ms ?? 120_000, 600_000)));
@@ -739,8 +750,8 @@ Date: ${new Date().toISOString().slice(0, 10)}
           const abs = await resolveInside(this.root, input.path ?? ".");
           if (await isSensitiveFile(this.root, abs)) {
             const verdict = await this.permit({
-              label: `Geheime Datei ${input.path} an ${this.provider.label} senden?`,
-              preview: () => out(c.yellow(`    ⚠ ${clean(String(input.path))} enthält vermutlich Zugangsdaten. Der Inhalt ginge an ${this.provider.label}.\n`)),
+              label: tr`Geheime Datei ${input.path} an ${this.provider.label} senden?`,
+              preview: () => out(c.yellow(tr`    ⚠ ${clean(String(input.path))} enthält vermutlich Zugangsdaten. Der Inhalt ginge an ${this.provider.label}.\n`)),
               secret: true,
               signal,
             });
@@ -750,10 +761,10 @@ Date: ${new Date().toISOString().slice(0, 10)}
         activity(`${toolLabel(def.name)} ${def.describe(input).split("\n")[0]!.slice(0, 60)}`);
         result = await def.run(input, { root: this.root, signal });
       }
-      toolResultLine(result, false);
+      toolResultLine(result, false, def.name);
       return { type: "tool_result", tool_use_id: use.id, content: result };
     } catch (e) {
-      return err(`Fehler: ${(e as Error).message}`);
+      return err(tr`Fehler: ${(e as Error).message}`);
     }
   }
 
@@ -764,7 +775,7 @@ Date: ${new Date().toISOString().slice(0, 10)}
     const r = await runCommand(command, { cwd: this.root, env, signal, timeoutMs });
     const seen = await checkpoint?.finish();
     seen?.changes.forEach((ch) => this.record(ch));
-    if (seen && !seen.complete) out(c.yellow("    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n"));
+    if (seen && !seen.complete) out(c.yellow(tr`    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n`));
     return r;
   }
 
@@ -774,48 +785,48 @@ Date: ${new Date().toISOString().slice(0, 10)}
     if (!checks.length || !this.unchecked || this.mode === "plan") return null;
     const failed: string[] = [];
     for (const command of checks) {
-      toolLine("Prüfung", command);
-      const verdict = await this.permitCommand(command, "Prüfung ausführen?", signal);
+      toolLine(tr`Prüfung`, command);
+      const verdict = await this.permitCommand(command, tr`Prüfung ausführen?`, signal);
       if (verdict !== true) {
         toolResultLine(verdict, true);
         continue;
       }
-      activity(`Prüfung ${clean(command).slice(0, 60)}`);
+      activity(tr`Prüfung ${clean(command).slice(0, 60)}`);
       const r = await this.exec(command, signal, 600_000);
       if (r.aborted) return null;
       const ok = r.code === 0 && !r.timedOut;
-      toolResultLine(ok ? "✓ bestanden" : execText(r), !ok);
+      toolResultLine(ok ? tr`✓ bestanden` : execText(r), false, ok ? "" : "bash");
       if (!ok) failed.push(`$ ${command}\n${execText(r)}`);
     }
     this.unchecked = false;
     section("plain");
     if (!failed.length) return null;
-    return `[Automatische Prüfung nach deinen Änderungen ist fehlgeschlagen. Behebe die Ursache; ändere nicht die Prüfung selbst. Wenn der Fehler nichts mit deiner Änderung zu tun hat, sag das.]\n\n${failed.join("\n\n")}`;
+    return tr`[Automatische Prüfung nach deinen Änderungen ist fehlgeschlagen. Behebe die Ursache; ändere nicht die Prüfung selbst. Wenn der Fehler nichts mit deiner Änderung zu tun hat, sag das.]\n\n${failed.join("\n\n")}`;
   }
 
   private previewChange(plan: PlannedChange, all: boolean): boolean {
     const isText = (b: Buffer | null) => !b || !b.subarray(0, 8000).includes(0);
     if (!isText(plan.before) || !isText(plan.after)) {
-      out(c.gray(`    Binärdatei: ${plan.before?.length ?? 0} → ${plan.after.length} Bytes\n`));
+      out(c.gray(tr`    Binärdatei: ${plan.before?.length ?? 0} → ${plan.after.length} Bytes\n`));
       return false;
     }
     const lines = diffLines(plan.before?.toString("utf8") ?? "", plan.after.toString("utf8"));
-    const { text, hidden } = renderDiff(lines, all ? Infinity : PREVIEW_LINES);
+    const { text, hidden } = renderDiff(lines, all ? Infinity : PREVIEW_LINES, plan.path);
     const added = lines.filter((l) => l.kind === "+").length;
     const removed = lines.filter((l) => l.kind === "-").length;
-    out(c.gray(`    ${plan.before ? "Änderung" : "Neue Datei"}: +${added} −${removed} Zeilen\n`) + (text ? text + "\n" : ""));
-    if (hidden) out(c.yellow(`    … ${hidden} weitere Zeilen nicht gezeigt – mit v vollständig anzeigen\n`));
+    out(c.gray(tr`    ${plan.before ? tr`Änderung` : tr`Neue Datei`}: +${added} −${removed} Zeilen\n`) + (text ? text + "\n" : ""));
+    if (hidden) out(c.yellow(tr`    … ${hidden} weitere Zeilen nicht gezeigt – mit v vollständig anzeigen\n`));
     return hidden > 0;
   }
 
   /** Commands: deny rules first (also with --yolo), then allow rules, then the user. */
   private async permitCommand(command: string, label: string, signal: AbortSignal): Promise<true | string> {
     const verdict = judge(command, this.opts.rules ?? { allow: [], deny: DEFAULT_DENY });
-    if (verdict.kind === "deny") return `Durch eine Regel gesperrt ("${verdict.rule}"). Der Befehl wurde nicht ausgeführt.`;
+    if (verdict.kind === "deny") return tr`Durch eine Regel gesperrt ("${verdict.rule}"). Der Befehl wurde nicht ausgeführt.`;
     if (verdict.kind === "allow") return true;
     return this.permit({
       label,
-      remember: { key: `cmd:${command}`, text: "genau dieser Befehl" },
+      remember: { key: `cmd:${command}`, text: tr`genau dieser Befehl` },
       preview: () => out(clean(command).split("\n").map((l) => `    ${c.faint("$")} ${l}`).join("\n") + "\n"),
       signal,
     });
@@ -835,23 +846,28 @@ Date: ${new Date().toISOString().slice(0, 10)}
     const free = !q.secret && (this.opts.autoApprove || (!!q.remember && this.alwaysAllow.has(q.remember.key)));
     if (!free && !this.opts.ask) {
       return q.secret
-        ? "Nicht erlaubt: Diese Datei enthält vermutlich Zugangsdaten und braucht eine ausdrückliche Freigabe des Benutzers."
-        : "Nicht erlaubt: kodo läuft nicht-interaktiv ohne --yolo.";
+        ? tr`Nicht erlaubt: Diese Datei enthält vermutlich Zugangsdaten und braucht eine ausdrückliche Freigabe des Benutzers.`
+        : tr`Nicht erlaubt: kodo läuft nicht-interaktiv ohne --yolo.`;
     }
     const cut = q.preview(false) === true;
     if (free) return true;
-    const hint = `j ja${q.remember ? ` · i immer (${q.remember.text})` : ""} · n nein${cut ? " · v alles zeigen" : ""} · oder Feedback`;
+    const options = [
+      { key: yesKey(), text: tr`Ja` },
+      ...(q.remember ? [{ key: language() === "en" ? "a" : "i", text: tr`Immer (${q.remember.text})` }] : []),
+      { key: "n", text: tr`Nein` },
+      ...(cut ? [{ key: "v", text: tr`Alles zeigen` }] : []),
+    ];
     for (;;) {
       let answer: string;
       try {
-        answer = (await this.opts.ask!(c.yellow(`  ${q.label} [${hint}]: `), { label: q.label, hint, signal: q.signal })).trim();
+        answer = (await askUser(this.opts.ask!, { label: q.label, options, other: tr`oder Feedback tippen`, signal: q.signal })).trim();
       } catch {
-        return "Vom Benutzer abgebrochen";
+        return tr`Vom Benutzer abgebrochen`;
       }
       const a = answer.toLowerCase();
       // an empty answer decides nothing: Enter alone must never approve
       if (a === "") {
-        if (q.signal.aborted) return "Vom Benutzer abgebrochen";
+        if (q.signal.aborted) return tr`Vom Benutzer abgebrochen`;
         continue;
       }
       if (a === "v" && cut) {
@@ -859,13 +875,13 @@ Date: ${new Date().toISOString().slice(0, 10)}
         continue;
       }
       if (["j", "y", "ja", "yes"].includes(a)) return true;
-      if (["i", "immer", "always"].includes(a)) {
+      if (["i", "a", "immer", "always"].includes(a)) {
         if (!q.remember) continue;
         this.alwaysAllow.add(q.remember.key);
         return true;
       }
-      if (["n", "nein", "no"].includes(a)) return "Der Benutzer hat diesen Tool-Aufruf abgelehnt.";
-      return `Der Benutzer hat abgelehnt und schreibt: ${answer}`;
+      if (["n", "nein", "no"].includes(a)) return tr`Der Benutzer hat diesen Tool-Aufruf abgelehnt.`;
+      return tr`Der Benutzer hat abgelehnt und schreibt: ${answer}`;
     }
   }
 }

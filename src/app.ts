@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -55,7 +56,7 @@ export class App {
           await work(signal);
         } catch (e) {
           if (!signal.aborted) throw e;
-          out(c.yellow("⏹ abgebrochen\n"));
+          out(c.yellow(tr`⏹ abgebrochen\n`));
         } finally {
           this.end();
         }
@@ -110,7 +111,7 @@ export class App {
       cmd = findCommand(name!, this.ctx.custom);
     }
     if (!cmd) {
-      out(c.red(`Unbekannter Befehl /${name} – tippe / für das Menü oder /help.\n`));
+      out(c.red(tr`Unbekannter Befehl /${name} – tippe / für das Menü oder /help.\n`));
       return;
     }
     try {
@@ -138,10 +139,10 @@ export class App {
     try {
       const expanded = await expandMentions(this.root, text, typed);
       if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
-      if (expanded.missing.length) out(c.yellow(`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
+      if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
       if (expanded.secret.length) {
         const names = expanded.secret.join(", ");
-        out(c.yellow(typed ? `⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : `⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
+        out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
       }
       if (!agent.session.title) agent.session.title = text.slice(0, 60).replace(/\s+/g, " ");
       await agent.run(expanded.text, signal);
@@ -161,23 +162,23 @@ export class App {
     const signal = this.begin();
     const r = await runCommand(command, { cwd: this.root, signal, onData: out });
     this.end();
-    const status = r.aborted ? "abgebrochen" : `exit ${r.code}`;
+    const status = r.aborted ? tr`abgebrochen` : `exit ${r.code}`;
     this.agent.addContext(
-      `[Der Benutzer hat im Projektordner \`${command}\` ausgeführt (${status}). Ausgabe:]\n\`\`\`\n${headTail(r.output, 20_000).trimEnd()}\n\`\`\``,
+      tr`[Der Benutzer hat im Projektordner \`${command}\` ausgeführt (${status}). Ausgabe:]\n\`\`\`\n${headTail(r.output, 20_000).trimEnd()}\n\`\`\``,
     );
     if (r.output && !r.output.endsWith("\n")) out("\n");
-    out(c.gray(`[${status}]${r.background ? " · Hintergrundprozess läuft, bis kodo endet" : ""} · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
+    out(c.gray(tr`[${status}]${r.background ? tr` · Hintergrundprozess läuft, bis kodo endet` : ""} · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
   }
 
   async compact() {
     const signal = this.begin();
     try {
-      out(c.gray("⟲ Fasse den bisherigen Verlauf zusammen …\n"));
+      out(c.gray(tr`⟲ Fasse den bisherigen Verlauf zusammen …\n`));
       const r = await this.agent.compact(signal);
-      if (!r) out(c.gray("Noch nichts zum Zusammenfassen.\n"));
-      else out(c.green(`✓ Verlauf zusammengefasst${r.before ? ` (${fmtTokens(r.before)} → ≈${fmtTokens(r.after)} Tokens)` : ""}\n`));
+      if (!r) out(c.gray(tr`Noch nichts zum Zusammenfassen.\n`));
+      else out(c.green(tr`✓ Verlauf zusammengefasst${r.before ? ` (${fmtTokens(r.before)} → ≈${fmtTokens(r.after)} Tokens)` : ""}\n`));
     } catch (e) {
-      if (signal.aborted) out(c.yellow("⏹ abgebrochen\n"));
+      if (signal.aborted) out(c.yellow(tr`⏹ abgebrochen\n`));
       else out(errorText(e, this.agent.provider.describeError(e)));
     } finally {
       this.end();
@@ -235,7 +236,7 @@ export class App {
 
 /** Error output: unreachable model and policy blocks get their own clear wording. */
 export function errorText(e: unknown, providerText?: string | null): string {
-  if (e instanceof UnavailableError) return c.red(`\n✖ ${e.message}\n`) + c.gray(`  Grund: ${e.detail}\n`);
+  if (e instanceof UnavailableError) return c.red(`\n✖ ${e.message}\n`) + c.gray(tr`  Grund: ${e.detail}\n`);
   if (e instanceof PolicyError) return c.red(`\n⛔ ${e.message}\n`);
   return c.red(`\n✖ ${providerText ?? describeError(e)}\n`);
 }

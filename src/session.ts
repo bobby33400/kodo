@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -23,8 +24,8 @@ export interface Session {
  */
 export const storage = { sessions: false, history: false };
 
-export const STORAGE_OFF_HINT =
-  'Sitzungen werden nicht gespeichert (Standard: keine Prompts und kein Code auf der Platte). Einschalten mit "storeSessions": true in ~/.kodo/config.json.';
+export const storageOffHint = () =>
+  tr`Sitzungen werden nicht gespeichert (Standard: keine Prompts und kein Code auf der Platte). Einschalten mit "storeSessions": true in ~/.kodo/config.json.`;
 
 const DIR = nodePath.join(process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo"), "sessions");
 
@@ -41,7 +42,7 @@ export async function saveSession(s: Session) {
 }
 
 export async function loadSession(id: string): Promise<Session> {
-  if (!storage.sessions) throw new Error(STORAGE_OFF_HINT);
+  if (!storage.sessions) throw new Error(storageOffHint());
   return JSON.parse(await fs.readFile(nodePath.join(DIR, `${id}.json`), "utf8"));
 }
 

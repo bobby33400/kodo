@@ -26,6 +26,7 @@
  *   "denyCommands": ["git push *"]
  * }
  */
+import { tr } from "./i18n.ts";
 import fs from "node:fs";
 import nodePath from "node:path";
 
@@ -99,7 +100,7 @@ export function assertProtected(file: string) {
     const st = fs.statSync(p);
     if (st.uid !== 0 || (st.mode & 0o022) !== 0) {
       throw new PolicyError(
-        `Die Admin-Richtlinie ${file} ist nicht vor Änderungen geschützt: ${p} muss root gehören und darf nur von root beschreibbar sein. kodo startet aus Sicherheitsgründen nicht.`,
+        tr`Die Admin-Richtlinie ${file} ist nicht vor Änderungen geschützt: ${p} muss root gehören und darf nur von root beschreibbar sein. kodo startet aus Sicherheitsgründen nicht.`,
       );
     }
   }
@@ -110,29 +111,29 @@ function parsePolicy(file: string, system: boolean): Policy {
   try {
     raw = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, ""));
   } catch (e) {
-    throw new PolicyError(`Admin-Richtlinie ${file} kann nicht gelesen werden: ${(e as Error).message}. kodo startet nicht.`);
+    throw new PolicyError(tr`Admin-Richtlinie ${file} kann nicht gelesen werden: ${(e as Error).message}. kodo startet nicht.`);
   }
   const fail = (msg: string): never => {
-    throw new PolicyError(`Admin-Richtlinie ${file}: ${msg}. kodo startet nicht.`);
+    throw new PolicyError(tr`Admin-Richtlinie ${file}: ${msg}. kodo startet nicht.`);
   };
   const providersRaw = raw.providers as Record<string, Record<string, unknown>> | undefined;
-  if (!providersRaw || typeof providersRaw !== "object" || !Object.keys(providersRaw).length) fail('"providers" fehlt oder ist leer');
+  if (!providersRaw || typeof providersRaw !== "object" || !Object.keys(providersRaw).length) fail(tr`"providers" fehlt oder ist leer`);
 
   const providers: PolicyProvider[] = Object.entries(providersRaw!).map(([id, p]) => {
     const type = (p.type ?? "openai-compatible") as ProviderType;
-    if (type !== "openai-compatible" && type !== "anthropic") fail(`Anbieter "${id}": unbekannter type "${String(p.type)}"`);
-    if (typeof p.baseURL !== "string") fail(`Anbieter "${id}": "baseURL" fehlt`);
+    if (type !== "openai-compatible" && type !== "anthropic") fail(tr`Anbieter "${id}": unbekannter type "${String(p.type)}"`);
+    if (typeof p.baseURL !== "string") fail(tr`Anbieter "${id}": "baseURL" fehlt`);
     let url: URL;
     try {
       url = new URL(p.baseURL as string);
     } catch {
-      return fail(`Anbieter "${id}": "baseURL" ist keine gültige Adresse`);
+      return fail(tr`Anbieter "${id}": "baseURL" ist keine gültige Adresse`);
     }
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) fail(`Anbieter "${id}": nur https-Adressen sind erlaubt`);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) fail(tr`Anbieter "${id}": nur https-Adressen sind erlaubt`);
     const modelsRaw = p.models;
     const models: string[] = Array.isArray(modelsRaw) ? modelsRaw.map(String) : Object.keys((modelsRaw as object) ?? {});
-    if (!models.length) fail(`Anbieter "${id}": keine Modelle freigegeben ("models")`);
+    if (!models.length) fail(tr`Anbieter "${id}": keine Modelle freigegeben ("models")`);
     const contextLimits: Record<string, number> = {};
     if (modelsRaw && !Array.isArray(modelsRaw)) {
       for (const [m, v] of Object.entries(modelsRaw as Record<string, { limit?: { context?: number } }>)) {
@@ -158,10 +159,10 @@ function parsePolicy(file: string, system: boolean): Policy {
     defaultModel,
     allowSessionStorage: raw.allowSessionStorage === true,
     allowHistory: raw.allowHistory === true,
-    denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail('"denyCommands" muss eine Liste von Texten sein'),
+    denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail(tr`"denyCommands" muss eine Liste von Texten sein`),
   };
   if (defaultModel && !isModelAllowed(policy, defaultModel.split("/")[0]!, defaultModel.split("/").slice(1).join("/"))) {
-    fail(`"defaultModel" ${defaultModel} ist selbst nicht freigegeben`);
+    fail(tr`"defaultModel" ${defaultModel} ist selbst nicht freigegeben`);
   }
   return policy;
 }
@@ -199,12 +200,12 @@ export function isUnderBase(url: string, base: string): boolean {
  */
 export function checkRequest(policy: Policy, providerId: string | undefined, endpoint: string, model: string) {
   const p = policy.providers.find((x) => x.id === providerId);
-  if (!p) throw new PolicyError(`Anbieter "${providerId ?? "?"}" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.`);
+  if (!p) throw new PolicyError(tr`Anbieter "${providerId ?? "?"}" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.`);
   if (normalizeBase(endpoint) !== p.baseURL) {
-    throw new PolicyError(`Endpunkt ${endpoint} ist für "${p.id}" nicht freigegeben (erlaubt: ${p.baseURL}). Die Anfrage wurde nicht gesendet.`);
+    throw new PolicyError(tr`Endpunkt ${endpoint} ist für "${p.id}" nicht freigegeben (erlaubt: ${p.baseURL}). Die Anfrage wurde nicht gesendet.`);
   }
   if (!p.models.includes(model)) {
-    throw new PolicyError(`Modell "${p.id}/${model}" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.`);
+    throw new PolicyError(tr`Modell "${p.id}/${model}" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.`);
   }
 }
 
@@ -215,9 +216,9 @@ export function checkRequest(policy: Policy, providerId: string | undefined, end
 export const directFetch: typeof fetch = async (input, init) => {
   const res = await fetch(input, { ...init, redirect: "manual" });
   if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400 && res.status !== 304)) {
-    const to = res.headers.get("location") ?? "eine andere Adresse";
+    const to = res.headers.get("location") ?? tr`eine andere Adresse`;
     await res.body?.cancel().catch(() => {});
-    throw new PolicyError(`Blockiert: Der Server wollte die Anfrage an ${to} weiterleiten. Sie wurde dort nicht gesendet.`);
+    throw new PolicyError(tr`Blockiert: Der Server wollte die Anfrage an ${to} weiterleiten. Sie wurde dort nicht gesendet.`);
   }
   return res;
 };
@@ -231,7 +232,7 @@ export function guardedFetch(allowedBase: string): typeof fetch {
   return (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!isUnderBase(url, allowedBase)) {
-      return Promise.reject(new PolicyError(`Blockiert: ${url} liegt außerhalb des freigegebenen Endpunkts ${allowedBase}.`));
+      return Promise.reject(new PolicyError(tr`Blockiert: ${url} liegt außerhalb des freigegebenen Endpunkts ${allowedBase}.`));
     }
     return directFetch(input, init);
   };

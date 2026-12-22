@@ -1,4 +1,5 @@
 /** Run shell commands so that timeouts and aborts end the whole process tree. */
+import { tr } from "./i18n.ts";
 import { spawn } from "node:child_process";
 
 export interface ExecResult {
@@ -77,7 +78,7 @@ export function runCommand(
       });
     }
     child.on("error", (e) => {
-      r.output += `Fehler: ${e.message}`;
+      r.output += tr`Fehler: ${e.message}`;
       finish();
     });
     child.on("exit", (code) => {
@@ -96,15 +97,15 @@ export function runCommand(
 export function headTail(s: string, max = 30_000): string {
   if (s.length <= max) return s;
   const head = Math.floor(max / 3);
-  return `${s.slice(0, head)}\n… [${s.length - max} Zeichen ausgelassen] …\n${s.slice(-(max - head))}`;
+  return tr`${s.slice(0, head)}\n… [${s.length - max} Zeichen ausgelassen] …\n${s.slice(-(max - head))}`;
 }
 
 /** Text the model gets back for a command. */
 export function execText(r: ExecResult): string {
   const status = r.aborted
-    ? "[vom Benutzer abgebrochen]"
+    ? tr`[vom Benutzer abgebrochen]`
     : r.timedOut
-      ? "[Timeout – Prozess und alle Kindprozesse beendet]"
-      : `[exit ${r.code}]${r.background ? " [ein gestarteter Hintergrundprozess läuft weiter, bis kodo endet]" : ""}`;
+      ? tr`[Timeout – Prozess und alle Kindprozesse beendet]`
+      : `[exit ${r.code}]${r.background ? tr` [ein gestarteter Hintergrundprozess läuft weiter, bis kodo endet]` : ""}`;
   return headTail(`${r.output.trimEnd()}\n${status}`.trimStart());
 }

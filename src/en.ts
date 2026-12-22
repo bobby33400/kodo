@@ -1,0 +1,717 @@
+/** English texts. The key is the German original with {0}, {1} … for inserted values. */
+export const en: Record<string, string> = {
+  "\nOb der Anbieter Daten speichert oder zum Training nutzt, regeln seine Bedingungen – nicht kodo.\n":
+    "\nWhether the provider stores data or trains on it is governed by its terms – not by kodo.\n",
+  "\n[{0} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]":
+    "\n[{0} protected file(s) with possible secrets not searched]",
+  "\n[… Diff gekürzt]":
+    "\n[… diff shortened]",
+  "\nneue Datei {0} ({1} Bytes)\n":
+    "\nnew file {0} ({1} bytes)\n",
+  "\n{0}\n  {1}Datei an die Nachricht anhängen (mit Vorschlägen)\n  {2}Shell-Befehl direkt ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell\n  {3}bei leerer Zeile: Plan/Build wechseln\n  {4}im Menü auswählen, sonst Verlauf früherer Eingaben\n  {5}Tool-Ausgaben und Datenfluss auf- und zuklappen\n  {6}im Verlauf suchen\n  {7}zur vorigen / nächsten eigenen Nachricht springen\n  {8}laufende Antwort abbrechen (bei leerer Zeile: beenden)\n":
+    "\n{0}\n  {1}attach a file to the message (with suggestions)\n  {2}run a shell command directly; its output goes to the model with the next message\n  {3}on an empty line: switch plan/build\n  {4}choose in the menu, otherwise earlier inputs\n  {5}expand and collapse tool output and data flow\n  {6}search the conversation\n  {7}jump to your previous / next message\n  {8}abort the current answer (on an empty line: quit)\n",
+  "\n{0} – Terminal-Coding-Agent\n\n{1}\n  kodo                       interaktive Sitzung im aktuellen Ordner\n  kodo run \"<aufgabe>\"       einmalig ausführen und beenden\n  kodo -c                    letzte Sitzung in diesem Ordner fortsetzen\n\n{2}\n  -p, --provider <name>      anthropic | openai | eigener Anbieter aus der Konfiguration\n  -m, --model <id>           Modell, auch als \"anbieter/modell\" (z. B. firma/modell-a)\n  -e, --effort <stufe>       low | medium | high | xhigh | max\n                             (Claude: Standard high; OpenAI/kompatible: nur wenn angegeben)\n  -d, --dir <pfad>           Projektordner (Standard: aktueller Ordner)\n  -c, --continue             letzte Sitzung fortsetzen\n  -s, --session <id>         bestimmte Sitzung laden\n      --plan                 im Plan-Modus starten (nur lesen)\n      --yolo                 ohne Rückfragen arbeiten (gesperrte Befehle bleiben gesperrt)\n      --classic              zeilenweise Ansicht statt Vollbild (auch: KODO_UI=classic)\n  -h, --help\n\n{3}\n  /   Befehlsmenü ({4})\n  @   Datei anhängen      !   Shell-Befehl      Tab   Plan/Build wechseln\n\n{5}\n  Claude:  ANTHROPIC_API_KEY setzen (oder per `ant auth login` anmelden)\n  OpenAI:  OPENAI_API_KEY setzen\n  Kompatible Server (Ollama, OpenRouter, LM Studio …): zusätzlich OPENAI_BASE_URL,\n           z. B. OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder\n  Eigene Anbieter dauerhaft: ~/.kodo/config.json (gleiches Format wie opencode, siehe README)\n":
+    "\n{0} – terminal coding agent\n\n{1}\n  kodo                       interactive session in the current folder\n  kodo run \"<task>\"          run once and exit\n  kodo -c                    continue the last session in this folder\n\n{2}\n  -p, --provider <name>      anthropic | openai | your own provider from the configuration\n  -m, --model <id>           model, also as \"provider/model\" (e.g. company/model-a)\n  -e, --effort <level>       low | medium | high | xhigh | max\n                             (Claude: default high; OpenAI/compatible: only if given)\n  -d, --dir <path>           project folder (default: current folder)\n  -c, --continue             continue the last session\n  -s, --session <id>         load a specific session\n      --plan                 start in plan mode (read-only)\n      --yolo                 work without asking (blocked commands stay blocked)\n      --classic              line-by-line view instead of full screen (also: KODO_UI=classic)\n  -h, --help\n\n{3}\n  /   command menu ({4})\n  @   attach a file       !   shell command     Tab   switch plan/build\n\n{5}\n  Claude:  set ANTHROPIC_API_KEY (or sign in with `ant auth login`)\n  OpenAI:  set OPENAI_API_KEY\n  Compatible servers (Ollama, OpenRouter, LM Studio …): also set OPENAI_BASE_URL,\n           e.g. OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder\n  Your own providers permanently: ~/.kodo/config.json (same format as opencode, see README)\n",
+  "\n… ({0} Zeilen gesamt)":
+    "\n… ({0} lines in total)",
+  "\n↻ Verbindung/Tool-Eingabe fehlerhaft, neuer Versuch …\n":
+    "\n↻ Connection or tool input failed, trying again …\n",
+  "\n⏹ abgebrochen\n":
+    "\n⏹ aborted\n",
+  "\n⚠ Prüfung schlägt nach {0} Korrekturversuchen weiter fehl.\n":
+    "\n⚠ The check still fails after {0} attempts to fix it.\n",
+  "\n✖ Antwort am Token-Limit abgeschnitten – Tool-Aufruf wird nicht ausgeführt.\n":
+    "\n✖ Answer cut off at the token limit – the tool call is not executed.\n",
+  "\n✖ Das Modell hat diese Anfrage abgelehnt.\n":
+    "\n✖ The model declined this request.\n",
+  "\n⟲ {0} – komprimiere den bisherigen Verlauf …\n":
+    "\n⟲ {0} – condensing the conversation so far …\n",
+  "\u001b[90m  {0}/{1} · ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\u001b[0m":
+    "\u001b[90m  {0}/{1} · ↑↓ choose · Tab/Enter accept · Esc close\u001b[0m",
+  "\u001b[90m  ↑↓ wählen · Tab/Enter übernehmen · Esc schließen\u001b[0m":
+    "\u001b[90m  ↑↓ choose · Tab/Enter accept · Esc close\u001b[0m",
+  "    (nichts Neues – nur der bisherige Verlauf)\n":
+    "    (nothing new – only the previous conversation)\n",
+  "    Binärdatei: {0} → {1} Bytes\n":
+    "    Binary file: {0} → {1} bytes\n",
+  "    gesamt gesendet: {0} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n":
+    "    total sent: {0} (every request includes the whole conversation so far)\n",
+  "    {0}: +{1} −{2} Zeilen\n":
+    "    {0}: +{1} −{2} lines\n",
+  "    … {0} weitere Zeilen nicht gezeigt – mit v vollständig anzeigen\n":
+    "    … {0} more lines not shown – press v to show everything\n",
+  "    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n":
+    "    ⚠ Not all changes made by this command could be saved for /undo.\n",
+  "    ⚠ {0} enthält vermutlich Zugangsdaten. Der Inhalt ginge an {1}.\n":
+    "    ⚠ {0} probably contains credentials. Its content would go to {1}.\n",
+  "   gesamt {0}":
+    "   total {0}",
+  "   neu: ":
+    "   new: ",
+  "   {0}↑↓ wählen · Tab/Enter übernehmen · Esc schließen":
+    "   {0}↑↓ choose · Tab/Enter accept · Esc close",
+  "  (Testdatei, nicht systemweit geschützt)":
+    "  (test file, not protected system-wide)",
+  "  /undo force stellt auch diese Dateien wieder her – spätere Änderungen darin gehen dann verloren.\n":
+    "  /undo force restores these files too – later edits in them are lost.\n",
+  "  Grund: {0}\n":
+    "  Reason: {0}\n",
+  "  Jede Anfrage wird vor dem Senden gegen diese Liste geprüft; andere Adressen blockiert kodo.\n":
+    "  Every request is checked against this list before it is sent; kodo blocks other addresses.\n",
+  "  nicht zugestellt":
+    "  not delivered",
+  "  {0} {1}\n    Endpunkt: {2}\n    Modelle:  {3}\n":
+    "  {0} {1}\n    Endpoint: {2}\n    Models:   {3}\n",
+  " (Fehler)":
+    " (error)",
+  " (Größe des Kontextfensters unbekannt – in der Konfiguration unter limit.context angeben)":
+    " (context window size unknown – set limit.context in the configuration)",
+  " (ab Zeile {0})":
+    " (from line {0})",
+  " FREIGABE ":
+    " APPROVAL ",
+  " SUCHE ":
+    " SEARCH ",
+  " [ein gestarteter Hintergrundprozess läuft weiter, bis kodo endet]":
+    " [a background process it started keeps running until kodo exits]",
+  " oder setze {0}.":
+    " or set {0}.",
+  " · Hintergrundprozess läuft, bis kodo endet":
+    " · background process runs until kodo exits",
+  " · Sitzung {0}":
+    " · Session {0}",
+  " · gesamt {0}":
+    " · total {0}",
+  " · ⌃O Details {0} · ⌃F suchen · ⌃P/⌃N Nachrichten":
+    " · ⌃O {0} details · ⌃F search · ⌃P/⌃N messages",
+  " ⏎ senden · ⌃J neue Zeile · / Befehle ":
+    " ⏎ send · ⌃J new line · / commands ",
+  "\"defaultModel\" {0} ist selbst nicht freigegeben":
+    "\"defaultModel\" {0} is not allowed itself",
+  "\"denyCommands\" muss eine Liste von Texten sein":
+    "\"denyCommands\" must be a list of texts",
+  "\"providers\" fehlt oder ist leer":
+    "\"providers\" is missing or empty",
+  "(Auswahlmenü in diesem Terminal nicht verfügbar – /help zeigt alle Befehle)\n":
+    "(Menu not available in this terminal – /help lists all commands)\n",
+  "(keine)":
+    "(none)",
+  "(leer)":
+    "(empty)",
+  "(leere Datei)":
+    "(empty file)",
+  "(nur im Arbeitsspeicher, wird nirgends gespeichert)":
+    "(in memory only, not stored anywhere)",
+  "(tippe / für das Auswahlmenü)":
+    "(type / for the menu)",
+  "(ungültige Eingabe)":
+    "(invalid input)",
+  "+{0} weitere":
+    "+{0} more",
+  "/ Befehle · @ Dateien · ! Shell · Strg+C bricht ab · Strg+D beendet":
+    "/ commands · @ files · ! shell · Ctrl+C aborts · Ctrl+D quits",
+  "<file path=\"{0}\">(zu groß zum Anhängen: {1} Bytes – bei Bedarf mit read_file in Teilen lesen)</file>":
+    "<file path=\"{0}\">(too large to attach: {1} bytes – read it in parts with read_file if needed)</file>",
+  "AGENTS.md für dieses Projekt anlegen lassen":
+    "have an AGENTS.md written for this project",
+  "API-Fehler {0}: {1}":
+    "API error {0}: {1}",
+  "Abgebrochen":
+    "Aborted",
+  "Admin-Freigabeliste und Speicher-Einstellungen anzeigen":
+    "show the admin allowlist and storage settings",
+  "Admin-Richtlinie {0} kann nicht gelesen werden: {1}. kodo startet nicht.":
+    "Admin policy {0} cannot be read: {1}. kodo does not start.",
+  "Admin-Richtlinie {0}: {1}. kodo startet nicht.":
+    "Admin policy {0}: {1}. kodo does not start.",
+  "Adresse für \"{0}\" aus ~/.kodo/config.json wird ignoriert – es gilt {1} aus der Admin-Richtlinie.":
+    "Address for \"{0}\" from ~/.kodo/config.json is ignored – {1} from the admin policy applies.",
+  "Aktuelles Ziel":
+    "Current destination",
+  "Alle Änderungen":
+    "All changes",
+  "Analysiere dieses Projekt und lege im Projektordner eine Datei AGENTS.md an (oder verbessere die vorhandene). Sie ist für Coding-Agents gedacht und soll kurz und konkret enthalten:\n- Zweck des Projekts in 1–2 Sätzen\n- Aufbau: wichtige Ordner und Dateien\n- Befehle für Installation, Build, Tests, Lint und Start (nur solche, die es wirklich gibt)\n- Code-Stil und Konventionen, die du im Code siehst\nSchau dir dafür zuerst die Projektdateien an (package.json, README, Konfigurationsdateien, einige Quelldateien).":
+    "Analyze this project and create an AGENTS.md in the project folder (or improve the existing one). It is meant for coding agents and should be short and specific:\n- Purpose of the project in 1–2 sentences\n- Structure: important folders and files\n- Commands for install, build, tests, lint and start (only those that really exist)\n- Code style and conventions you see in the code\nLook at the project files first (package.json, README, configuration, some source files).",
+  "Anbieter \"{0}\"":
+    "Provider \"{0}\"",
+  "Anbieter \"{0}\" aus ~/.kodo/config.json wird ignoriert – nicht in der Admin-Richtlinie.":
+    "Provider \"{0}\" from ~/.kodo/config.json is ignored – not in the admin policy.",
+  "Anbieter \"{0}\" erwartet den Key in der Umgebungsvariable {1}, die ist aber nicht gesetzt: export {2}=…":
+    "Provider \"{0}\" expects its key in the environment variable {1}, which is not set: export {2}=…",
+  "Anbieter \"{0}\" in der Konfiguration hat keine baseURL.":
+    "Provider \"{0}\" has no baseURL in the configuration.",
+  "Anbieter \"{0}\" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.":
+    "Provider \"{0}\" is not allowed. The request was not sent.",
+  "Anbieter \"{0}\": \"baseURL\" fehlt":
+    "Provider \"{0}\": \"baseURL\" is missing",
+  "Anbieter \"{0}\": \"baseURL\" ist keine gültige Adresse":
+    "Provider \"{0}\": \"baseURL\" is not a valid address",
+  "Anbieter \"{0}\": keine Modelle freigegeben (\"models\")":
+    "Provider \"{0}\": no models allowed (\"models\")",
+  "Anbieter \"{0}\": nur https-Adressen sind erlaubt":
+    "Provider \"{0}\": only https addresses are allowed",
+  "Anbieter \"{0}\": unbekannter type \"{1}\"":
+    "Provider \"{0}\": unknown type \"{1}\"",
+  "Anbieter aus {0} werden ignoriert – Anbieter dürfen nur in {1} oder in der Admin-Richtlinie stehen.":
+    "Providers from {0} are ignored – providers may only be set in {1} or in the admin policy.",
+  "Anbieter kommen aus ~/.kodo/config.json.":
+    "Providers come from ~/.kodo/config.json.",
+  "Anbieter wechseln":
+    "switch provider",
+  "Anbieter: {0} · Modell: {1}\n":
+    "Provider: {0} · Model: {1}\n",
+  "Auftrag: Verlauf zusammenfassen":
+    "Task: summarize the conversation",
+  "Bash ausführen?":
+    "Run Bash command?",
+  "Befehle":
+    "Commands",
+  "Befehlsregeln aus {0} werden ignoriert – sie dürfen nur in {1} stehen.":
+    "Command rules from {0} are ignored – they may only be set in {1}.",
+  "Blau":
+    "blue",
+  "Blockiert: Der Server wollte die Anfrage an {0} weiterleiten. Sie wurde dort nicht gesendet.":
+    "Blocked: the server wanted to redirect the request to {0}. It was not sent there.",
+  "Blockiert: {0} liegt außerhalb des freigegebenen Endpunkts {1}.":
+    "Blocked: {0} is outside the allowed endpoint {1}.",
+  "Build-Modus: Dateien ändern und Befehle ausführen":
+    "build mode: change files and run commands",
+  "DATENSCHUTZ":
+    "PRIVACY",
+  "Das Modell hat keine Nachricht geliefert. Mit /commit <nachricht> selbst angeben.\n":
+    "The model did not return a message. Provide one with /commit <message>.\n",
+  "Das Modell hat keine Zusammenfassung geliefert.":
+    "The model did not return a summary.",
+  "Datei anhängen":
+    "attach a file",
+  "Datei ist keine UTF-8-Textdatei und kann nicht bearbeitet werden":
+    "File is not a UTF-8 text file and cannot be edited",
+  "Datei nicht gefunden: {0}":
+    "File not found: {0}",
+  "Datei {0}":
+    "File {0}",
+  "Dateinamen ({0})":
+    "File names ({0})",
+  "Dateiänderungen der letzten Antwort rückgängig machen":
+    "undo the file changes of the last answer",
+  "Datenfluss dieser Sitzung":
+    "Data flow of this session",
+  "Denktiefe ändern (low … max)":
+    "change thinking depth (low … max)",
+  "Der Benutzer hat abgelehnt und schreibt: {0}":
+    "The user declined and writes: {0}",
+  "Der Benutzer hat diesen Tool-Aufruf abgelehnt.":
+    "The user declined this tool call.",
+  "Die Admin-Richtlinie {0} ist nicht vor Änderungen geschützt: {1} muss root gehören und darf nur von root beschreibbar sein. kodo startet aus Sicherheitsgründen nicht.":
+    "The admin policy {0} is not protected against changes: {1} must belong to root and be writable only by root. For safety, kodo does not start.",
+  "Die Datei wurde inzwischen von jemand anderem geändert. Bitte neu lesen und erneut versuchen.":
+    "The file was changed by someone else in the meantime. Please read it again and retry.",
+  "Durch eine Regel gesperrt (\"{0}\"). Der Befehl wurde nicht ausgeführt.":
+    "Blocked by a rule (\"{0}\"). The command was not run.",
+  "Eingabe":
+    "Input",
+  "Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.":
+    "Input history is turned off by the admin policy.",
+  "Eintrag":
+    "entry",
+  "Einträge":
+    "entries",
+  "Endpunkt {0} ist für \"{1}\" nicht freigegeben (erlaubt: {2}). Die Anfrage wurde nicht gesendet.":
+    "Endpoint {0} is not allowed for \"{1}\" (allowed: {2}). The request was not sent.",
+  "Ergebnis {0}":
+    "Result {0}",
+  "Erlaubt: {0}\n":
+    "Allowed: {0}\n",
+  "Fahre jetzt mit der aktuellen Aufgabe aus der Zusammenfassung fort.":
+    "Now continue with the current task from the summary.",
+  "Farbschema wechseln (auto folgt dem Terminal)":
+    "switch color theme (auto follows the terminal)",
+  "Farbschema: {0}\n":
+    "Theme: {0}\n",
+  "Fasse die bisherige Unterhaltung so zusammen, dass die Arbeit in einem neuen Kontext nahtlos weitergehen kann. Rufe dafür keine Tools auf. Schreibe in der Sprache des Benutzers und sei konkret (Dateipfade, Funktionsnamen, Fehlermeldungen, Befehle).\n\nGliederung:\n1. Ziel und Anfragen des Benutzers (inkl. der aktuellen, noch offenen Anfrage)\n2. Wichtige Erkenntnisse über das Projekt\n3. Geänderte und angelegte Dateien mit ihrem jetzigen Stand\n4. Ausgeführte Befehle und Ergebnisse (Tests, Builds, Fehler)\n5. Getroffene Entscheidungen und Wünsche des Benutzers\n6. Offene Punkte und nächste Schritte":
+    "Summarize the conversation so far so that work can continue seamlessly in a fresh context. Do not call any tools for this. Write in the user's language and be specific (file paths, function names, error messages, commands).\n\nStructure:\n1. The user's goal and requests (including the current, still open one)\n2. Key findings about the project\n3. Changed and created files and their current state\n4. Commands run and their results (tests, builds, errors)\n5. Decisions made and the user's preferences\n6. Open points and next steps",
+  "Fehler von {0} {1}: {2}":
+    "Error from {0} {1}: {2}",
+  "Fehler: {0}":
+    "Error: {0}",
+  "Für Anbieter \"{0}\" ist kein Modell angegeben (-m oder \"models\" in der Konfiguration).":
+    "No model given for provider \"{0}\" (-m or \"models\" in the configuration).",
+  "Für Anbieter \"{0}\" sind in der Konfiguration keine Modelle eingetragen (\"models\").":
+    "Provider \"{0}\" has no models in the configuration (\"models\").",
+  "GEÄNDERT{0}":
+    "CHANGED{0}",
+  "Geheime Datei {0} an {1} senden?":
+    "Send secret file {0} to {1}?",
+  "Git-Diff für die Commit-Nachricht":
+    "Git diff for the commit message",
+  "Grün":
+    "green",
+  "Hinweis von kodo":
+    "Note from kodo",
+  "Hinweis: Änderungen durch Shell-Befehle lassen sich nur in Git-Projekten zurücknehmen.\n":
+    "Note: changes made by shell commands can only be undone in Git projects.\n",
+  "Im Plan-Modus nicht erlaubt (nur lesende Tools). Schlage die Änderung stattdessen vor.":
+    "Not allowed in plan mode (read-only tools). Propose the change instead.",
+  "Immer ({0})":
+    "Always ({0})",
+  "In der Sitzung":
+    "In a session",
+  "In {0} ist bei keinem Anbieter ein Modell eingetragen (\"models\").":
+    "No provider in {0} has a model (\"models\").",
+  "Ja":
+    "Yes",
+  "KONTEXT":
+    "CONTEXT",
+  "Kein API-Key für \"{0}\". Trag ihn in ~/.kodo/config.json unter provider.{1}.options.apiKey ein":
+    "No API key for \"{0}\". Add it in ~/.kodo/config.json under provider.{1}.options.apiKey",
+  "Kein Git-Projekt.\n":
+    "Not a Git project.\n",
+  "Keine Admin-Richtlinie aktiv.":
+    "No admin policy active.",
+  "Keine Antwort vom Server":
+    "No answer from the server",
+  "Keine Treffer":
+    "No matches",
+  "Keine Verbindung zu {0}: {1}":
+    "No connection to {0}: {1}",
+  "Keine automatische Prüfung. Beispiel: /check npm test\n":
+    "No automatic check. Example: /check npm test\n",
+  "Keine gespeicherten Sitzungen für diesen Ordner.\n":
+    "No saved sessions for this folder.\n",
+  "Keine Änderungen.\n":
+    "No changes.\n",
+  "Key für {0} ungültig oder fehlt (Server: {1}). apiKey in der Konfiguration prüfen.":
+    "Key for {0} invalid or missing (server: {1}). Check apiKey in the configuration.",
+  "Konfiguration {0} ist kein gültiges JSON: {1}":
+    "Configuration {0} is not valid JSON: {1}",
+  "Kontext fast voll":
+    "Context almost full",
+  "Kontext voll":
+    "Context full",
+  "Kontext {0}{1}":
+    "Context {0}{1}",
+  "Kontext {0}{1} / {2} ({3} %)":
+    "Context {0}{1} / {2} ({3}%)",
+  "Kontext: noch nicht gemessen":
+    "Context: not measured yet",
+  "Laden mit /load <id>\n":
+    "Load one with /load <id>\n",
+  "MODELL":
+    "MODEL",
+  "MODUS":
+    "MODE",
+  "Modell":
+    "Model",
+  "Modell \"{0}\"":
+    "Model \"{0}\"",
+  "Modell \"{0}\" aus der Konfiguration ist nicht freigegeben – es gilt der Standard der Admin-Richtlinie.":
+    "Model \"{0}\" from the configuration is not allowed – the admin policy's default applies.",
+  "Modell \"{0}/{1}\"":
+    "Model \"{0}/{1}\"",
+  "Modell \"{0}/{1}\" ist durch die Admin-Richtlinie nicht freigegeben.":
+    "Model \"{0}/{1}\" is not allowed by the admin policy.",
+  "Modell \"{0}/{1}\" ist nicht freigegeben. Die Anfrage wurde nicht gesendet.":
+    "Model \"{0}/{1}\" is not allowed. The request was not sent.",
+  "Modell nicht gefunden: {0} (mit -m ein anderes wählen)":
+    "Model not found: {0} (choose another with -m)",
+  "Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet.":
+    "Model unavailable. The request was not forwarded.",
+  "Modell oder Endpunkt nicht gefunden: {0}":
+    "Model or endpoint not found: {0}",
+  "Modell wechseln (auch anbieter/modell)":
+    "switch model (also provider/model)",
+  "Modus":
+    "Mode",
+  "Modus: ":
+    "Mode: ",
+  "Nach Dateiänderungen läuft: {0}\n":
+    "Runs after file changes: {0}\n",
+  "Nachricht":
+    "Message",
+  "Nachricht an kodo …":
+    "Message to kodo …",
+  "Nein":
+    "No",
+  "Neue Datei":
+    "New file",
+  "Neue Sitzung gestartet.\n":
+    "New session started.\n",
+  "Nicht angemeldet: ANTHROPIC_API_KEY setzen oder `ant auth login` ausführen.":
+    "Not signed in: set ANTHROPIC_API_KEY or run `ant auth login`.",
+  "Nicht dabei (mögliche Zugangsdaten): {0}\n":
+    "Left out (possible credentials): {0}\n",
+  "Nicht erlaubt: Diese Datei enthält vermutlich Zugangsdaten und braucht eine ausdrückliche Freigabe des Benutzers.":
+    "Not allowed: this file probably contains credentials and needs the user's explicit approval.",
+  "Nicht erlaubt: kodo läuft nicht-interaktiv ohne --yolo.":
+    "Not allowed: kodo is running non-interactively without --yolo.",
+  "Nicht gefunden, nicht angehängt: {0}\n":
+    "Not found, not attached: {0}\n",
+  "Nicht gezeigt (mögliche Zugangsdaten): {0}\n":
+    "Not shown (possible credentials): {0}\n",
+  "Nichts rückgängig zu machen.\n":
+    "Nothing to undo.\n",
+  "Nichts zu committen.\n":
+    "Nothing to commit.\n",
+  "Noch keine Anfrage gesendet.\n":
+    "No request sent yet.\n",
+  "Noch keine Antwort zum Kopieren.\n":
+    "No answer to copy yet.\n",
+  "Noch nichts zum Zusammenfassen.\n":
+    "Nothing to summarize yet.\n",
+  "OpenAI-Key ungültig oder fehlt (Server: {0}). OPENAI_API_KEY prüfen.":
+    "OpenAI key invalid or missing (server: {0}). Check OPENAI_API_KEY.",
+  "Ordnerliste {0}":
+    "Folder listing {0}",
+  "Pfad führt über eine Verknüpfung aus dem Projekt heraus: {0}":
+    "Path leaves the project through a link: {0}",
+  "Pfad führt über eine Verknüpfung ins Leere: {0}":
+    "Path goes through a link that points nowhere: {0}",
+  "Pfad liegt außerhalb des Projekts: {0}":
+    "Path is outside the project: {0}",
+  "Pfad nicht auflösbar: {0}":
+    "Path cannot be resolved: {0}",
+  "Plan-Modus: nur lesen und planen (Tab wechselt)":
+    "plan mode: read and plan only (Tab switches)",
+  "Projekt":
+    "Project",
+  "Projekt-Befehl":
+    "project command",
+  "Prüfergebnis":
+    "Check result",
+  "Prüfung":
+    "Check",
+  "Prüfung ausführen?":
+    "Run check?",
+  "Prüfung nach Dateiänderungen festlegen, z. B. npm test":
+    "set a check to run after file changes, e.g. npm test",
+  "Prüfung {0}":
+    "Check {0}",
+  "Rate-Limit erreicht – kurz warten und erneut versuchen.":
+    "Rate limit reached – wait a moment and try again.",
+  "Rate-Limit oder Guthaben erschöpft: {0}":
+    "Rate limit reached or no credit left: {0}",
+  "Rückfragen vor Änderungen an/aus schalten":
+    "turn questions before changes on or off",
+  "Rückfragen vor Änderungen sind wieder an.\n":
+    "Questions before changes are on again.\n",
+  "Rückmeldung {0} {1}":
+    "Response {0} {1}",
+  "SITZUNG":
+    "SESSION",
+  "Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.":
+    "Write a commit message for the following diff. First line at most 72 characters, imperative, no period at the end. Then, only if needed, a blank line and short bullet points about why. Follow the language and style of the recent commits. Reply with the message only, without quotes or a code block.",
+  "Shell-Ausgabe von `{0}`":
+    "Shell output of `{0}`",
+  "Shell-Befehl":
+    "Shell command",
+  "Signal, wenn kodo fertig ist oder eine Freigabe braucht":
+    "signal when kodo is done or needs approval",
+  "Signal: {0}\n":
+    "Signal: {0}\n",
+  "Sitzung {0} fortgesetzt: {1}\n":
+    "Session {0} continued: {1}\n",
+  "Sitzung {0} fortgesetzt: {1}\n\n":
+    "Session {0} continued: {1}\n\n",
+  "Sitzung {0} geladen: {1}\n":
+    "Session {0} loaded: {1}\n",
+  "Sitzung {0} gespeichert · fortsetzen mit: kodo -c\n":
+    "Session {0} saved · continue with: kodo -c\n",
+  "Sitzung {0} nicht gefunden.\n":
+    "Session {0} not found.\n",
+  "Sitzungen werden nicht gespeichert (Standard: keine Prompts und kein Code auf der Platte). Einschalten mit \"storeSessions\": true in ~/.kodo/config.json.":
+    "Sessions are not saved (default: no prompts and no code on disk). Turn on with \"storeSessions\": true in ~/.kodo/config.json.",
+  "Sitzungsspeicherung ist durch die Admin-Richtlinie abgeschaltet.":
+    "Session storage is turned off by the admin policy.",
+  "So committen?":
+    "Commit like this?",
+  "Speicher-Einstellungen aus {0} werden ignoriert.":
+    "Storage settings from {0} are ignored.",
+  "Speicherung":
+    "Storage",
+  "Standard bei Claude":
+    "default for Claude",
+  "Suchtreffer für /{0}/":
+    "Search matches for /{0}/",
+  "Systemprompt":
+    "System prompt",
+  "Systemprompt (Arbeitsordner, Plattform{0})":
+    "System prompt (working folder, platform{0})",
+  "Text eingeben":
+    "type some text",
+  "Token-Verbrauch, Kosten und Kontext-Auslastung":
+    "token usage, cost and context",
+  "Tool-Ergebnis":
+    "Tool result",
+  "Treffer":
+    "matches",
+  "Unbekannter Anbieter: {0} (verfügbar: anthropic, openai). Eigene Anbieter in {1} eintragen.":
+    "Unknown provider: {0} (available: anthropic, openai). Add your own providers in {1}.",
+  "Unbekannter Befehl /{0} – tippe / für das Menü oder /help.\n":
+    "Unknown command /{0} – type / for the menu or /help.\n",
+  "Unterhaltung als Markdown-Datei speichern":
+    "save the conversation as a Markdown file",
+  "VERBRAUCH":
+    "USAGE",
+  "Verfügbar: {0}\n":
+    "Available: {0}\n",
+  "Verlauf zusammenfassen, um Kontext freizumachen":
+    "summarize the conversation to free up context",
+  "Vom Benutzer abgebrochen":
+    "Aborted by the user",
+  "Vorgemerkte Dateien":
+    "Staged files",
+  "Welche Sitzung? /load <id> – Liste mit /sessions\n":
+    "Which session? /load <id> – see /sessions\n",
+  "Zeile":
+    "line",
+  "Zeilen":
+    "lines",
+  "Zusammenfassung des Verlaufs":
+    "Summary of the conversation",
+  "Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n":
+    "Clipboard not available (pbcopy/xclip missing).\n",
+  "[Automatische Prüfung nach deinen Änderungen ist fehlgeschlagen. Behebe die Ursache; ändere nicht die Prüfung selbst. Wenn der Fehler nichts mit deiner Änderung zu tun hat, sag das.]\n\n{0}":
+    "[The automatic check after your changes failed. Fix the cause; do not change the check itself. If the failure has nothing to do with your change, say so.]\n\n{0}",
+  "[Der Benutzer hat im Projektordner `{0}` ausgeführt ({1}). Ausgabe:]\n```\n{2}\n```":
+    "[The user ran `{0}` in the project folder ({1}). Output:]\n```\n{2}\n```",
+  "[Hinweis von kodo: Der Benutzer hat mit /undo Dateiänderungen deiner letzten Antwort rückgängig gemacht: {0}. Diese Dateien sind wieder im vorherigen Zustand.]":
+    "[Note from kodo: The user undid file changes from your last answer with /undo: {0}. These files are back to their previous state.]",
+  "[Timeout – Prozess und alle Kindprozesse beendet]":
+    "[Timeout – process and all its children ended]",
+  "[Zusammenfassung der bisherigen Unterhaltung – der ältere Verlauf wurde komprimiert, um Platz zu sparen]":
+    "[Summary of the conversation so far – older history was condensed to save space]",
+  "[vom Benutzer abgebrochen]":
+    "[aborted by the user]",
+  "[{0}]{1} · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n":
+    "[{0}]{1} · output goes to the model with your next message\n\n",
+  "abgebrochen":
+    "aborted",
+  "alle Befehle und Tastenkürzel anzeigen":
+    "show all commands and shortcuts",
+  "alle Dateien":
+    "all files",
+  "alle noch nicht committeten Änderungen anzeigen (Git)":
+    "show all uncommitted changes (Git)",
+  "an":
+    "on",
+  "an, wenn das Fenster im Hintergrund ist":
+    "on, when the window is in the background",
+  "arbeitet":
+    "working",
+  "auf":
+    "show",
+  "aus":
+    "off",
+  "ausgewogen":
+    "balanced",
+  "bereitet {0} vor":
+    "preparing {0}",
+  "bisherige KI-Antworten und Tool-Aufrufe":
+    "earlier AI answers and tool calls",
+  "denkt nach":
+    "thinking",
+  "dunkel":
+    "dark",
+  "eigener Befehl":
+    "your command",
+  "eine andere Adresse":
+    "another address",
+  "frühere Eingaben":
+    "earlier inputs",
+  "genau dieser Befehl":
+    "exactly this command",
+  "gespeicherte Sitzung fortsetzen":
+    "continue a saved session",
+  "gespeicherte Sitzungen dieses Ordners anzeigen":
+    "list saved sessions for this folder",
+  "gründlicher":
+    "more thorough",
+  "hell":
+    "light",
+  "keine":
+    "none",
+  "keine Ausgabe":
+    "no output",
+  "keine Treffer":
+    "no matches",
+  "kodo ist fertig":
+    "kodo is done",
+  "kodo-Sitzung":
+    "kodo session",
+  "leer":
+    "empty",
+  "letzte Antwort in die Zwischenablage kopieren":
+    "copy the last answer to the clipboard",
+  "maximal, langsam":
+    "maximum, slow",
+  "neue Sitzung":
+    "new session",
+  "neue Sitzung beginnen":
+    "start a new session",
+  "nichts":
+    "nothing",
+  "nächste Nachricht tippen – wird nach der Antwort gesendet":
+    "type your next message – it is sent after the answer",
+  "oder Feedback tippen":
+    "or type feedback",
+  "oder eigene Nachricht tippen":
+    "or type your own message",
+  "ohne Farben":
+    "no colors",
+  "old_string kommt {0}× vor – mehr Kontext angeben oder replace_all setzen":
+    "old_string occurs {0} times – give more context or set replace_all",
+  "old_string wurde in der Datei nicht gefunden":
+    "old_string was not found in the file",
+  "schnell, günstig":
+    "fast, cheap",
+  "schreibt":
+    "writing",
+  "wartet auf Antwort":
+    "waiting for an answer",
+  "weitere Zeile":
+    "more line",
+  "weitere Zeilen":
+    "more lines",
+  "zeigen, welche Daten an welchen Dienst gingen":
+    "show which data went to which service",
+  "zu":
+    "hide",
+  "{0}\n\nLetzte Commits:\n{1}\n\nDateien:\n{2}\n\nDiff:\n{3}":
+    "{0}\n\nRecent commits:\n{1}\n\nFiles:\n{2}\n\nDiff:\n{3}",
+  "{0}  ohne Rückfrage: {1} · gesperrt: {2}\n{3}    Sitzungen: {4} · Eingabeverlauf: {5} · Telemetrie: {6}\n":
+    "{0}  without asking: {1} · blocked: {2}\n{3}  sessions: {4} · input history: {5} · telemetry: {6}\n",
+  "{0} ({1} Zeilen)":
+    "{0} ({1} lines)",
+  "{0} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 {1}":
+    "{0} contains an API key and is accessible to other users. Fix: chmod 600 {1}",
+  "{0} in ({1} aus Cache) · {2} out":
+    "{0} in ({1} cached) · {2} out",
+  "{0} ist durch die Admin-Richtlinie nicht freigegeben. Erlaubt: {1}":
+    "{0} is not allowed by the admin policy. Allowed: {1}",
+  "{0} ist nicht freigegeben. Erlaubt sind nur die Modelle aus {1}: {2}":
+    "{0} is not allowed. Only the models from {1} are allowed: {2}",
+  "{0} neu":
+    "{0} new",
+  "{0} von {1}":
+    "{0} of {1}",
+  "{0} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n":
+    "{0} staged file(s) are outside this project folder. Please commit from the repository's main folder.\n",
+  "{0}: \"{1}\" muss eine Liste von Texten sein, z. B. [\"npm test\"].":
+    "{0}: \"{1}\" must be a list of texts, e.g. [\"npm test\"].",
+  "{0}Kontext {1}{2}":
+    "{0}Context {1}{2}",
+  "{0}Sitzungen{1}":
+    "{0}sessions{1}",
+  "{0}Tipp: /init legt eine AGENTS.md für dieses Projekt an{1}":
+    "{0}Tip: /init writes an AGENTS.md for this project{1}",
+  "{0}dein Coding-Agent im Terminal{1}":
+    "{0}your coding agent in the terminal{1}",
+  "{0}im Verlauf suchen …{1}":
+    "{0}search the conversation …{1}",
+  "{0}noch keine Dateien{1}":
+    "{0}no files yet{1}",
+  "{0}noch nicht gemessen{1}":
+    "{0}not measured yet{1}",
+  "{0}speichern: {1} · {2} Anfragen{3}":
+    "{0}storing: {1} · {2} requests{3}",
+  "{0}{1} Nachricht(en) warten{2}":
+    "{0}{1} message(s) waiting{2}",
+  "{0}… {1} weitere{2}":
+    "{0}… {1} more{2}",
+  "{0}↑ {1} Zeilen · Esc springt nach unten{2}":
+    "{0}↑ {1} lines · Esc jumps to the end{2}",
+  "{0}↑ ↓ wählen und Enter · {1}{2}":
+    "{0}↑ ↓ choose and Enter · {1}{2}",
+  "{0}○ keine Admin-Freigabeliste{1}":
+    "{0}○ no admin allowlist{1}",
+  "{0}○ keine Freigabeliste{1}":
+    "{0}○ no allowlist{1}",
+  "{0}● Admin-Freigabeliste aktiv{1}":
+    "{0}● admin allowlist active{1}",
+  "{0}● build{1} {2}ändern & ausführen{3}":
+    "{0}● build{1} {2}change & run{3}",
+  "{0}●{1} Freigabeliste aktiv":
+    "{0}●{1} allowlist active",
+  "{0}●{1} wartet auf deine Freigabe":
+    "{0}●{1} waiting for your approval",
+  "Änderung":
+    "Change",
+  "Änderungen":
+    "Changes",
+  "Änderungen committen; ohne Text schreibt das Modell die Nachricht":
+    "commit changes; without text the model writes the message",
+  "ℹ {0} unterstützt Effort „{1}“ nicht – nutze „{2}“.":
+    "ℹ {0} does not support effort “{1}” – using “{2}”.",
+  "ℹ {0}/{1} unterstützt keinen Effort – wird für diese Sitzung weggelassen.":
+    "ℹ {0}/{1} does not support effort – leaving it out for this session.",
+  "⏹ abgebrochen\n":
+    "⏹ aborted\n",
+  "● bereit{0}":
+    "● ready{0}",
+  "● bereit{0}{1}":
+    "● ready{0}{1}",
+  "⚠ Alle Tool-Aufrufe werden jetzt ohne Rückfrage ausgeführt.\n":
+    "⚠ All tool calls now run without asking.\n",
+  "⚠ Darunter mögliche Zugangsdaten: {0}\n":
+    "⚠ Including possible credentials: {0}\n",
+  "⚠ Nicht angetastet, weil danach noch geändert: {0}\n":
+    "⚠ Left alone because edited since then: {0}\n",
+  "⚠ {0}: enthält vermutlich Zugangsdaten und geht jetzt an {1}.\n":
+    "⚠ {0}: probably contains credentials and is now being sent to {1}.\n",
+  "⚠ {0}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n":
+    "⚠ {0}: not attached (possible credentials). To send it, type it yourself with @.\n",
+  "✓ Gespeichert: {0}\n":
+    "✓ Saved: {0}\n",
+  "✓ Kopiert.\n":
+    "✓ Copied.\n",
+  "✓ Verlauf zusammengefasst ({0} → ≈{1} Tokens)\n":
+    "✓ Conversation summarized ({0} → ≈{1} tokens)\n",
+  "✓ Verlauf zusammengefasst{0}\n":
+    "✓ Conversation summarized{0}\n",
+  "⟲ Fasse den bisherigen Verlauf zusammen …\n":
+    "⟲ Summarizing the conversation so far …\n",
+  "Sprache der Oberfläche wechseln (Deutsch, English)": "switch the interface language (Deutsch, English)",
+  "Sprache: {0}\n": "Language: {0}\n",
+  "Antwort": "Answer",
+  "Zusammenfassung": "Summary",
+  "Commit-Nachricht": "Commit message",
+  "plan (nur lesen)": "plan (read-only)",
+  "Nachrichten": "messages",
+  "\n⚠ Maximal {0} Tool-Runden erreicht.\n": "\n⚠ Reached the maximum of {0} tool rounds.\n",
+  "Unbekanntes Tool: {0}": "Unknown tool: {0}",
+  "Alles zeigen": "Show everything",
+  "✓ bestanden": "✓ passed",
+  "Effort: {0}\n": "Effort: {0}\n",
+  "↶ Wiederhergestellt: {0}\n": "↶ Restored: {0}\n",
+  "Vorgemerkt (staged)": "Staged",
+  "Nicht vorgemerkt": "Not staged",
+  "folgt dem Terminal": "follows the terminal",
+  "Admin-Richtlinie aktiv": "Admin policy active",
+  "Befehlsregeln": "Command rules",
+  "kodo beenden": "quit kodo",
+  "Nicht committet.\n": "Not committed.\n",
+  "Strg+O": "Ctrl+O",
+  "Strg+F": "Ctrl+F",
+  "Strg+P / N": "Ctrl+P / N",
+  "Strg+C": "Ctrl+C",
+  "# {0}\n\n_Sitzung {1} · {2} · {3}_\n\n": "# {0}\n\n_Session {1} · {2} · {3}_\n\n",
+  "## Du\n\n{0}\n\n": "## You\n\n{0}\n\n",
+  "Dateiinhalt {0}{1}": "File content {0}{1}",
+  "Befehlsausgabe: {0}": "Command output: {0}",
+  "{0}\n… [{1} Zeichen ausgelassen] …\n{2}": "{0}\n… [{1} characters omitted] …\n{2}",
+  "\n… [{0} Zeichen abgeschnitten]": "\n… [{0} characters cut off]",
+  "Aufruf": "Usage",
+  "Optionen": "Options",
+  "Anmeldung": "Sign-in",
+  "Unbekannte effort-Stufe: {0}": "Unknown effort level: {0}",
+  "Geschrieben: {0}": "Written: {0}",
+  "Bearbeitet: {0} ({1} Ersetzung(en))": "Edited: {0} ({1} replacement(s))",
+  "Plan ↔ Build": "plan ↔ build",
+  "@datei": "@file",
+  "!befehl": "!command",
+  "<modell>": "<model>",
+  "<stufe>": "<level>",
+  "[nachricht]": "[message]",
+  "[befehl|off]": "[command|off]",
+  "[datei]": "[file]",
+};

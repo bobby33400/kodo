@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { projectFiles } from "./tools.ts";
@@ -84,7 +85,7 @@ export async function expandMentions(
         const entries = await fs.readdir(abs, { withFileTypes: true });
         blocks.push(`<directory path="${rel}">\n${entries.map((e) => (e.isDirectory() ? e.name + "/" : e.name)).join("\n")}\n</directory>`);
       } else if (st.size > MAX_ATTACH_BYTES) {
-        blocks.push(`<file path="${rel}">(zu groß zum Anhängen: ${st.size} Bytes – bei Bedarf mit read_file in Teilen lesen)</file>`);
+        blocks.push(tr`<file path="${rel}">(zu groß zum Anhängen: ${st.size} Bytes – bei Bedarf mit read_file in Teilen lesen)</file>`);
       } else {
         blocks.push(`<file path="${rel}">\n${await fs.readFile(abs, "utf8")}\n</file>`);
       }

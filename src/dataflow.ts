@@ -4,11 +4,14 @@
  * command output …). Kept in memory only; never written to disk or sent
  * anywhere else.
  */
+import { language, tr } from "./i18n.ts";
 import type { MessageParam } from "./session.ts";
 
 export interface FlowItem {
   label: string;
   bytes: number;
+  /** short form for the one-line view (file name, command) */
+  short?: string;
 }
 
 export interface FlowRecord {
@@ -27,12 +30,18 @@ export interface FlowRecord {
   totalBytes: number;
 }
 
+const baseName = (p: string) => p.split("/").at(-1)!;
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
+export function purposeText(p: FlowRecord["purpose"]): string {
+  return p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : tr`Commit-Nachricht`;
+}
+
 export function fmtBytes(n: number): string {
+  const dot = (s: string) => (language() === "de" ? s.replace(".", ",") : s);
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace(".", ",")} KB`;
-  return `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  if (n < 1024 * 1024) return `${dot((n / 1024).toFixed(1))} KB`;
+  return `${dot((n / 1024 / 1024).toFixed(1))} MB`;
 }
 
 export function describeFlow(args: {
@@ -53,7 +62,7 @@ export function describeFlow(args: {
   let answerBytes = 0;
   if (args.includeSystem) {
     const rules = args.ruleFiles.length ? ` inkl. ${args.ruleFiles.join(", ")}` : "";
-    items.push({ label: `Systemprompt (Arbeitsordner, Plattform${rules})`, bytes: bytes(args.system) });
+    items.push({ label: tr`Systemprompt (Arbeitsordner, Plattform${rules})`, bytes: bytes(args.system), short: tr`Systemprompt` });
   }
 
   // tool calls by id, to name tool results
@@ -80,11 +89,13 @@ export function describeFlow(args: {
       else if (b.type === "text") items.push(...textItems(b.text ?? ""));
       else if (b.type === "tool_result") {
         const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
-        items.push({ label: toolResultLabel(calls.get(b.tool_use_id!)) + (b.is_error ? " (Fehler)" : ""), bytes: bytes(content) });
+        const call = calls.get(b.tool_use_id!);
+        const short = call?.name === "read_file" ? baseName(String(call.input.path)) : undefined;
+        items.push({ label: toolResultLabel(call) + (b.is_error ? tr` (Fehler)` : ""), bytes: bytes(content), short });
       }
     }
   }
-  if (answers) items.push({ label: "bisherige KI-Antworten und Tool-Aufrufe", bytes: answerBytes });
+  if (answers) items.push({ label: tr`bisherige KI-Antworten und Tool-Aufrufe`, bytes: answerBytes });
 
   const record: FlowRecord = {
     time: new Date(),
@@ -104,52 +115,54 @@ function textItems(text: string): FlowItem[] {
   const items: FlowItem[] = [];
   let rest = text;
   rest = rest.replace(/<file path="([^"]+)">\n?([\s\S]*?)\n?<\/file>/g, (_m, path: string, body: string) => {
-    items.push({ label: `Datei ${path}`, bytes: bytes(body) });
+    items.push({ label: tr`Datei ${path}`, bytes: bytes(body), short: baseName(path) });
     return "";
   });
   rest = rest.replace(/<directory path="([^"]+)">([\s\S]*?)<\/directory>/g, (_m, path: string, body: string) => {
-    items.push({ label: `Ordnerliste ${path}`, bytes: bytes(body) });
+    items.push({ label: tr`Ordnerliste ${path}`, bytes: bytes(body) });
     return "";
   });
-  rest = rest.replace(/\[Der Benutzer hat im Projektordner `([^`]*)` ausgeführt[^\]]*\]\n```\n([\s\S]*?)\n?```/g, (_m, cmd: string, body: string) => {
-    items.push({ label: `Shell-Ausgabe von \`${cmd.slice(0, 40)}\``, bytes: bytes(body) });
+  rest = rest.replace(/\[(?:Der Benutzer hat im Projektordner|The user ran) `([^`]*)` (?:ausgeführt|in the project folder)[^\]]*\]\n```\n([\s\S]*?)\n?```/g, (_m, cmd: string, body: string) => {
+    items.push({ label: tr`Shell-Ausgabe von \`${cmd.slice(0, 40)}\``, bytes: bytes(body) });
     return "";
   });
   rest = rest.trim();
   if (!rest) return items;
-  let label = "Nachricht";
-  if (rest.startsWith("[Zusammenfassung der bisherigen Unterhaltung")) label = "Zusammenfassung des Verlaufs";
-  else if (rest.startsWith("Fasse die bisherige Unterhaltung")) label = "Auftrag: Verlauf zusammenfassen";
-  else if (rest.startsWith("[Automatische Prüfung")) label = "Prüfergebnis";
-  else if (rest.startsWith("Schreibe eine Commit-Nachricht")) label = "Git-Diff für die Commit-Nachricht";
-  else if (rest.startsWith("[Hinweis von kodo")) label = "Hinweis von kodo";
+  // texts kodo adds itself, in either language
+  const starts = (...marks: string[]) => marks.some((m) => rest.startsWith(m));
+  let label = tr`Nachricht`;
+  if (starts("[Zusammenfassung der bisherigen Unterhaltung", "[Summary of the conversation so far")) label = tr`Zusammenfassung des Verlaufs`;
+  else if (starts("Fasse die bisherige Unterhaltung", "Summarize the conversation so far")) label = tr`Auftrag: Verlauf zusammenfassen`;
+  else if (starts("[Automatische Prüfung", "[The automatic check")) label = tr`Prüfergebnis`;
+  else if (starts("Schreibe eine Commit-Nachricht", "Write a commit message")) label = tr`Git-Diff für die Commit-Nachricht`;
+  else if (starts("[Hinweis von kodo", "[Note from kodo")) label = tr`Hinweis von kodo`;
   items.unshift({ label, bytes: bytes(rest) });
   return items;
 }
 
 function toolResultLabel(call: { name: string; input: Record<string, unknown> } | undefined): string {
-  if (!call) return "Tool-Ergebnis";
+  if (!call) return tr`Tool-Ergebnis`;
   const i = call.input;
   const s = (v: unknown) => String(v ?? "").slice(0, 50);
   switch (call.name) {
     case "read_file": {
       const from = typeof i.offset === "number" ? i.offset : 1;
-      const range = typeof i.offset === "number" || typeof i.limit === "number" ? ` (ab Zeile ${from})` : "";
-      return `Dateiinhalt ${s(i.path)}${range}`;
+      const range = typeof i.offset === "number" || typeof i.limit === "number" ? tr` (ab Zeile ${from})` : "";
+      return tr`Dateiinhalt ${s(i.path)}${range}`;
     }
     case "bash":
-      return `Befehlsausgabe: ${s(i.command)}`;
+      return tr`Befehlsausgabe: ${s(i.command)}`;
     case "grep":
-      return `Suchtreffer für /${s(i.pattern)}/`;
+      return tr`Suchtreffer für /${s(i.pattern)}/`;
     case "glob":
-      return `Dateinamen (${s(i.pattern)})`;
+      return tr`Dateinamen (${s(i.pattern)})`;
     case "list_dir":
-      return `Ordnerliste ${s(i.path ?? ".")}`;
+      return tr`Ordnerliste ${s(i.path ?? ".")}`;
     case "write_file":
     case "edit_file":
-      return `Rückmeldung ${call.name} ${s(i.path)}`;
+      return tr`Rückmeldung ${call.name} ${s(i.path)}`;
     default:
-      return `Ergebnis ${call.name}`;
+      return tr`Ergebnis ${call.name}`;
   }
 }
 

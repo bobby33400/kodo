@@ -1,3 +1,4 @@
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -73,7 +74,7 @@ async function readJson(path: string): Promise<KodoConfig | null> {
     // tolerate // comments like opencode's .jsonc
     return JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
   } catch (e) {
-    throw new Error(`Konfiguration ${path} ist kein gültiges JSON: ${(e as Error).message}`);
+    throw new Error(tr`Konfiguration ${path} ist kein gültiges JSON: ${(e as Error).message}`);
   }
 }
 
@@ -90,17 +91,17 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
   const project = (await readJson(projectPath!)) ?? {};
   const warnings: string[] = [];
   if (project.provider && Object.keys(project.provider).length) {
-    warnings.push(`Anbieter aus ${projectPath} werden ignoriert – Anbieter dürfen nur in ${userPath} oder in der Admin-Richtlinie stehen.`);
+    warnings.push(tr`Anbieter aus ${projectPath} werden ignoriert – Anbieter dürfen nur in ${userPath} oder in der Admin-Richtlinie stehen.`);
   }
   if (project.storeSessions !== undefined || project.storeHistory !== undefined) {
-    warnings.push(`Speicher-Einstellungen aus ${projectPath} werden ignoriert.`);
+    warnings.push(tr`Speicher-Einstellungen aus ${projectPath} werden ignoriert.`);
   }
   if (project.permissions !== undefined || project.passEnv !== undefined) {
-    warnings.push(`Befehlsregeln aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
+    warnings.push(tr`Befehlsregeln aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
   }
   if (Object.values(user.provider ?? {}).some((p) => /^(?!\{env:)./.test(p.options?.apiKey ?? p.apiKey ?? ""))) {
     const mode = await fs.stat(userPath!).then((st) => st.mode, () => 0);
-    if (mode & 0o077) warnings.push(`${userPath} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 ${userPath}`);
+    if (mode & 0o077) warnings.push(tr`${userPath} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 ${userPath}`);
   }
   return {
     permissions: {
@@ -119,7 +120,7 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
 
 function list(v: unknown, name: string, file: string): string[] | undefined {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new Error(`${file}: "${name}" muss eine Liste von Texten sein, z. B. ["npm test"].`);
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new Error(tr`${file}: "${name}" muss eine Liste von Texten sein, z. B. ["npm test"].`);
   return v.map((x: string) => x.trim()).filter(Boolean);
 }
 
@@ -139,7 +140,7 @@ function resolveSecret(id: string, value: string | undefined): string | undefine
   const m = value.match(/^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/);
   if (!m) return value;
   const v = process.env[m[1]!]?.trim();
-  if (!v) throw new Error(`Anbieter "${id}" erwartet den Key in der Umgebungsvariable ${m[1]}, die ist aber nicht gesetzt: export ${m[1]}=…`);
+  if (!v) throw new Error(tr`Anbieter "${id}" erwartet den Key in der Umgebungsvariable ${m[1]}, die ist aber nicht gesetzt: export ${m[1]}=…`);
   return v;
 }
 
@@ -147,7 +148,7 @@ export function customProvider(cfg: KodoConfig, id: string): ResolvedCustomProvi
   const p = cfg.provider?.[id];
   if (!p) return null;
   const baseURL = p.options?.baseURL ?? p.baseURL;
-  if (!baseURL) throw new Error(`Anbieter "${id}" in der Konfiguration hat keine baseURL.`);
+  if (!baseURL) throw new Error(tr`Anbieter "${id}" in der Konfiguration hat keine baseURL.`);
   return {
     id,
     label: p.name ?? id,

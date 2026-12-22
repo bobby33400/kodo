@@ -1,12 +1,15 @@
+import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { spawn } from "node:child_process";
-import type { Agent, Effort } from "./agent.ts";
+import { askUser, yesKey, type Agent, type Effort } from "./agent.ts";
+import { savePrefs, loadPrefs } from "./prefs.ts";
+import { THEMES, setTheme, themeName } from "./theme.ts";
 import { kodoHome, type KodoConfig } from "./config.ts";
 import { resolveProvider, providerNames, modelChoices, isRestricted, CLAUDE_MODELS } from "./providers/resolve.ts";
-import { newSession, saveSession, loadSession, storage, STORAGE_OFF_HINT, type Session } from "./session.ts";
+import { newSession, saveSession, loadSession, storage, storageOffHint, type Session } from "./session.ts";
 import { activePolicy } from "./policy.ts";
-import { fmtBytes, shortEndpoint } from "./dataflow.ts";
+import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
 import { c, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
@@ -43,7 +46,7 @@ export interface Command {
   complete?(ctx: CommandContext): Suggestion[];
 }
 
-const INIT_PROMPT = `Analysiere dieses Projekt und lege im Projektordner eine Datei AGENTS.md an (oder verbessere die vorhandene). Sie ist für Coding-Agents gedacht und soll kurz und konkret enthalten:
+const initPrompt = () => tr`Analysiere dieses Projekt und lege im Projektordner eine Datei AGENTS.md an (oder verbessere die vorhandene). Sie ist für Coding-Agents gedacht und soll kurz und konkret enthalten:
 - Zweck des Projekts in 1–2 Sätzen
 - Aufbau: wichtige Ordner und Dateien
 - Befehle für Installation, Build, Tests, Lint und Start (nur solche, die es wirklich gibt)
@@ -53,70 +56,86 @@ Schau dir dafür zuerst die Projektdateien an (package.json, README, Konfigurati
 export const COMMANDS: Command[] = [
   {
     name: "help",
-    description: "alle Befehle und Tastenkürzel anzeigen",
+    get description() {
+      return tr`alle Befehle und Tastenkürzel anzeigen`;
+    },
     run: (ctx) => printHelp(ctx.custom),
   },
   {
     name: "new",
     aliases: ["clear"],
-    description: "neue Sitzung beginnen",
+    get description() {
+      return tr`neue Sitzung beginnen`;
+    },
     async run(ctx) {
       await saveSession(ctx.agent.session);
       ctx.agent.session = newSession(ctx.root, ctx.agent.opts.model);
       ctx.agent.reset();
       await ctx.refreshSessions();
-      out(c.gray("Neue Sitzung gestartet.\n"));
+      out(c.gray(tr`Neue Sitzung gestartet.\n`));
     },
   },
   {
     name: "sessions",
-    description: "gespeicherte Sitzungen dieses Ordners anzeigen",
+    get description() {
+      return tr`gespeicherte Sitzungen dieses Ordners anzeigen`;
+    },
     async run(ctx) {
-      if (!storage.sessions) return void out(c.gray(STORAGE_OFF_HINT + "\n"));
+      if (!storage.sessions) return void out(c.gray(storageOffHint() + "\n"));
       await ctx.refreshSessions();
-      if (!ctx.sessions.length) return void out(c.gray("Keine gespeicherten Sitzungen für diesen Ordner.\n"));
+      if (!ctx.sessions.length) return void out(c.gray(tr`Keine gespeicherten Sitzungen für diesen Ordner.\n`));
       for (const s of ctx.sessions.slice(0, 20)) {
         out(`${c.cyan(s.id)}  ${c.gray(s.updatedAt.slice(0, 16).replace("T", " "))}  ${s.title}\n`);
       }
-      out(c.gray("Laden mit /load <id>\n"));
+      out(c.gray(tr`Laden mit /load <id>\n`));
     },
   },
   {
     name: "load",
     args: "<id>",
-    description: "gespeicherte Sitzung fortsetzen",
+    get description() {
+      return tr`gespeicherte Sitzung fortsetzen`;
+    },
     complete: (ctx) =>
       ctx.sessions.slice(0, 30).map((s) => ({ value: s.id, hint: `${s.updatedAt.slice(5, 16).replace("T", " ")}  ${s.title}` })),
     async run(ctx, arg) {
-      if (!storage.sessions) return void out(c.gray(STORAGE_OFF_HINT + "\n"));
-      if (!arg) return void out(c.red("Welche Sitzung? /load <id> – Liste mit /sessions\n"));
+      if (!storage.sessions) return void out(c.gray(storageOffHint() + "\n"));
+      if (!arg) return void out(c.red(tr`Welche Sitzung? /load <id> – Liste mit /sessions\n`));
       let loaded: Session;
       try {
         loaded = await loadSession(arg);
       } catch {
-        return void out(c.red(`Sitzung ${arg} nicht gefunden.\n`));
+        return void out(c.red(tr`Sitzung ${arg} nicht gefunden.\n`));
       }
       await saveSession(ctx.agent.session);
       ctx.agent.session = newSession(ctx.root, ctx.agent.opts.model);
       ctx.agent.reset();
       ctx.agent.session = loaded;
-      out(c.gray(`Sitzung ${arg} geladen: ${loaded.title}\n`));
+      out(c.gray(tr`Sitzung ${arg} geladen: ${loaded.title}\n`));
     },
   },
   {
     name: "plan",
-    description: "Plan-Modus: nur lesen und planen (Tab wechselt)",
+    get description() {
+      return tr`Plan-Modus: nur lesen und planen (Tab wechselt)`;
+    },
     run: (ctx) => setMode(ctx, "plan"),
   },
   {
     name: "build",
-    description: "Build-Modus: Dateien ändern und Befehle ausführen",
+    get description() {
+      return tr`Build-Modus: Dateien ändern und Befehle ausführen`;
+    },
     run: (ctx) => setMode(ctx, "build"),
   },
   {
     name: "model",
-    args: "<modell>",
-    description: "Modell wechseln (auch anbieter/modell)",
+    get args() {
+      return tr`<modell>`;
+    },
+    get description() {
+      return tr`Modell wechseln (auch anbieter/modell)`;
+    },
     complete: (ctx) => modelChoices(ctx.config),
     run(ctx, arg) {
       if (arg) {
@@ -132,181 +151,262 @@ export const COMMANDS: Command[] = [
           ctx.agent.opts.model = ctx.agent.session.model = arg;
         }
       }
-      out(c.gray(`Anbieter: ${ctx.agent.provider.label} · Modell: ${ctx.agent.opts.model}\n`));
+      out(c.gray(tr`Anbieter: ${ctx.agent.provider.label} · Modell: ${ctx.agent.opts.model}\n`));
     },
   },
   {
     name: "provider",
     args: "<name>",
-    description: "Anbieter wechseln",
+    get description() {
+      return tr`Anbieter wechseln`;
+    },
     complete: (ctx) =>
       providerNames(ctx.config).map((n) => ({ value: n, hint: ctx.config.provider?.[n]?.name ?? "" })),
     run(ctx, arg) {
       if (arg) switchProvider(ctx, () => resolveProvider(arg, undefined, ctx.config));
-      else out(c.gray(`Verfügbar: ${providerNames(ctx.config).join(", ")}\n`));
-      out(c.gray(`Anbieter: ${ctx.agent.provider.label} · Modell: ${ctx.agent.opts.model}\n`));
+      else out(c.gray(tr`Verfügbar: ${providerNames(ctx.config).join(", ")}\n`));
+      out(c.gray(tr`Anbieter: ${ctx.agent.provider.label} · Modell: ${ctx.agent.opts.model}\n`));
     },
   },
   {
     name: "effort",
-    args: "<stufe>",
-    description: "Denktiefe ändern (low … max)",
+    get args() {
+      return tr`<stufe>`;
+    },
+    get description() {
+      return tr`Denktiefe ändern (low … max)`;
+    },
     complete: () =>
       EFFORTS.map((e) => ({
         value: e,
-        hint: { low: "schnell, günstig", medium: "ausgewogen", high: "Standard bei Claude", xhigh: "gründlicher", max: "maximal, langsam" }[e],
+        hint: { low: tr`schnell, günstig`, medium: tr`ausgewogen`, high: tr`Standard bei Claude`, xhigh: tr`gründlicher`, max: tr`maximal, langsam` }[e],
       })),
     run(ctx, arg) {
-      if (arg && !EFFORTS.includes(arg as Effort)) return void out(c.red(`Erlaubt: ${EFFORTS.join(", ")}\n`));
+      if (arg && !EFFORTS.includes(arg as Effort)) return void out(c.red(tr`Erlaubt: ${EFFORTS.join(", ")}\n`));
       if (arg) {
         ctx.agent.opts.effort = arg as Effort;
         ctx.agent.opts.effortExplicit = true;
       }
-      out(c.gray(`Effort: ${ctx.agent.opts.effort}\n`));
+      out(c.gray(tr`Effort: ${ctx.agent.opts.effort}\n`));
     },
   },
   {
     name: "compact",
-    description: "Verlauf zusammenfassen, um Kontext freizumachen",
+    get description() {
+      return tr`Verlauf zusammenfassen, um Kontext freizumachen`;
+    },
     run: (ctx) => ctx.compact(),
   },
   {
     name: "undo",
     args: "[force]",
-    description: "Dateiänderungen der letzten Antwort rückgängig machen",
+    get description() {
+      return tr`Dateiänderungen der letzten Antwort rückgängig machen`;
+    },
     async run(ctx, arg) {
-      if (!ctx.agent.undoAvailable) return void out(c.gray("Nichts rückgängig zu machen.\n"));
+      if (!ctx.agent.undoAvailable) return void out(c.gray(tr`Nichts rückgängig zu machen.\n`));
       const { restored, conflicts } = await ctx.agent.undo(arg === "force");
-      if (restored.length) out(c.green(`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
+      if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
       if (conflicts.length) {
-        out(c.yellow(`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
-        out(c.gray("  /undo force stellt auch diese Dateien wieder her – spätere Änderungen darin gehen dann verloren.\n"));
+        out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+        out(c.gray(tr`  /undo force stellt auch diese Dateien wieder her – spätere Änderungen darin gehen dann verloren.\n`));
       }
-      if (!(await isGitRepo(ctx.root))) out(c.gray("Hinweis: Änderungen durch Shell-Befehle lassen sich nur in Git-Projekten zurücknehmen.\n"));
+      if (!(await isGitRepo(ctx.root))) out(c.gray(tr`Hinweis: Änderungen durch Shell-Befehle lassen sich nur in Git-Projekten zurücknehmen.\n`));
     },
   },
   {
     name: "diff",
-    description: "alle noch nicht committeten Änderungen anzeigen (Git)",
+    get description() {
+      return tr`alle noch nicht committeten Änderungen anzeigen (Git)`;
+    },
     async run(ctx) {
-      if (!(await isGitRepo(ctx.root))) return void out(c.gray("Kein Git-Projekt.\n"));
+      if (!(await isGitRepo(ctx.root))) return void out(c.gray(tr`Kein Git-Projekt.\n`));
       const p = await pendingCommit(ctx.root);
       const staged = p.staged ? await diffText(ctx.root, p) : "";
       const rest = await diffText(ctx.root, { ...p, staged: false, files: p.staged ? (await gitText(ctx.root, ["diff", "--name-only", "--no-renames", "-z", "--relative"])).split("\0").filter(Boolean) : p.files });
-      if (!staged && !rest && !p.skipped.length) return void out(c.gray("Keine Änderungen.\n"));
-      if (staged) out(`\n${c.bold("Vorgemerkt (staged)")}\n${colorDiff(staged)}`);
-      if (rest) out(`\n${c.bold(p.staged ? "Nicht vorgemerkt" : "Änderungen")}\n${colorDiff(rest)}`);
-      if (p.skipped.length) out(c.yellow(`Nicht gezeigt (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
+      if (!staged && !rest && !p.skipped.length) return void out(c.gray(tr`Keine Änderungen.\n`));
+      if (staged) out(`\n${c.bold(tr`Vorgemerkt (staged)`)}\n${colorDiff(staged)}`);
+      if (rest) out(`\n${c.bold(p.staged ? tr`Nicht vorgemerkt` : tr`Änderungen`)}\n${colorDiff(rest)}`);
+      if (p.skipped.length) out(c.yellow(tr`Nicht gezeigt (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
     },
   },
   {
     name: "commit",
-    args: "[nachricht]",
-    description: "Änderungen committen; ohne Text schreibt das Modell die Nachricht",
+    get args() {
+      return tr`[nachricht]`;
+    },
+    get description() {
+      return tr`Änderungen committen; ohne Text schreibt das Modell die Nachricht`;
+    },
     run: (ctx, arg) => ctx.busy((signal) => runCommit(ctx, arg, signal)),
   },
   {
     name: "check",
-    args: "[befehl|off]",
-    description: "Prüfung nach Dateiänderungen festlegen, z. B. npm test",
+    get args() {
+      return tr`[befehl|off]`;
+    },
+    get description() {
+      return tr`Prüfung nach Dateiänderungen festlegen, z. B. npm test`;
+    },
     run(ctx, arg) {
       if (arg) ctx.agent.opts.checks = arg === "off" ? [] : [arg];
       const checks = ctx.agent.opts.checks ?? [];
-      out(c.gray(checks.length ? `Nach Dateiänderungen läuft: ${clean(checks.join(" · "))}\n` : "Keine automatische Prüfung. Beispiel: /check npm test\n"));
+      out(c.gray(checks.length ? tr`Nach Dateiänderungen läuft: ${clean(checks.join(" · "))}\n` : tr`Keine automatische Prüfung. Beispiel: /check npm test\n`));
     },
   },
   {
     name: "init",
-    description: "AGENTS.md für dieses Projekt anlegen lassen",
-    run: (ctx) => ctx.runPrompt(INIT_PROMPT),
+    get description() {
+      return tr`AGENTS.md für dieses Projekt anlegen lassen`;
+    },
+    run: (ctx) => ctx.runPrompt(initPrompt()),
   },
   {
     name: "copy",
-    description: "letzte Antwort in die Zwischenablage kopieren",
+    get description() {
+      return tr`letzte Antwort in die Zwischenablage kopieren`;
+    },
     async run(ctx) {
       const text = ctx.agent.lastAnswer();
-      if (!text) return void out(c.gray("Noch keine Antwort zum Kopieren.\n"));
+      if (!text) return void out(c.gray(tr`Noch keine Antwort zum Kopieren.\n`));
       const ok = await toClipboard(text);
-      out(ok ? c.green("✓ Kopiert.\n") : c.red("Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n"));
+      out(ok ? c.green(tr`✓ Kopiert.\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
     },
   },
   {
     name: "export",
-    args: "[datei]",
-    description: "Unterhaltung als Markdown-Datei speichern",
+    get args() {
+      return tr`[datei]`;
+    },
+    get description() {
+      return tr`Unterhaltung als Markdown-Datei speichern`;
+    },
     async run(ctx, arg) {
       const file = arg || `kodo-${ctx.agent.session.id}.md`;
       const target = nodePath.resolve(ctx.root, file);
       await fs.writeFile(target, toMarkdown(ctx.agent.session), "utf8");
-      out(c.green(`✓ Gespeichert: ${nodePath.relative(ctx.root, target)}\n`));
+      out(c.green(tr`✓ Gespeichert: ${nodePath.relative(ctx.root, target)}\n`));
     },
   },
   {
     name: "yolo",
-    description: "Rückfragen vor Änderungen an/aus schalten",
+    get description() {
+      return tr`Rückfragen vor Änderungen an/aus schalten`;
+    },
     run(ctx) {
       ctx.agent.opts.autoApprove = !ctx.agent.opts.autoApprove;
       out(
         ctx.agent.opts.autoApprove
-          ? c.yellow("⚠ Alle Tool-Aufrufe werden jetzt ohne Rückfrage ausgeführt.\n")
-          : c.green("Rückfragen vor Änderungen sind wieder an.\n"),
+          ? c.yellow(tr`⚠ Alle Tool-Aufrufe werden jetzt ohne Rückfrage ausgeführt.\n`)
+          : c.green(tr`Rückfragen vor Änderungen sind wieder an.\n`),
       );
     },
   },
   {
-    name: "datenfluss",
-    aliases: ["dataflow"],
-    description: "zeigen, welche Daten an welchen Dienst gingen",
-    run(ctx) {
-      const flows = ctx.agent.flows;
-      if (!flows.length) return void out(c.gray("Noch keine Anfrage gesendet.\n"));
-      out(`\n${c.bold("Datenfluss dieser Sitzung")} ${c.gray("(nur im Arbeitsspeicher, wird nirgends gespeichert)")}\n`);
-      flows.forEach((f, n) => {
-        const time = f.time.toTimeString().slice(0, 8);
-        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(f.purpose)} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)} · ${f.model}${f.delivered ? "" : c.yellow("  nicht zugestellt")}\n`);
-        for (const i of f.items) out(`    ${c.gray("•")} ${i.label} ${c.gray(fmtBytes(i.bytes))}\n`);
-        if (!f.items.length) out(c.gray("    (nichts Neues – nur der bisherige Verlauf)\n"));
-        out(c.gray(`    gesamt gesendet: ${fmtBytes(f.totalBytes)} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n`));
-      });
-      out(c.gray("\nOb der Anbieter Daten speichert oder zum Training nutzt, regeln seine Bedingungen – nicht kodo.\n"));
+    name: "theme",
+    args: "<name>",
+    get description() {
+      return tr`Farbschema wechseln (auto folgt dem Terminal)`;
+    },
+    complete: () => THEMES.map((t) => ({ value: t.name, hint: { auto: tr`folgt dem Terminal`, dark: tr`dunkel`, light: tr`hell`, ocean: tr`Blau`, forest: tr`Grün`, mono: tr`ohne Farben` }[t.name] })),
+    run(_ctx, arg) {
+      if (arg && !setTheme(arg)) return void out(c.red(tr`Verfügbar: ${THEMES.map((t) => t.name).join(", ")}\n`));
+      if (arg) savePrefs({ theme: arg });
+      out(c.gray(tr`Farbschema: ${themeName()}\n`));
     },
   },
   {
-    name: "richtlinie",
-    aliases: ["policy"],
-    description: "Admin-Freigabeliste und Speicher-Einstellungen anzeigen",
+    name: "language",
+    aliases: ["sprache"],
+    args: "<de|en>",
+    get description() {
+      return tr`Sprache der Oberfläche wechseln (Deutsch, English)`;
+    },
+    complete: () => Object.entries(LANGUAGES).map(([value, hint]) => ({ value, hint })),
+    run(_ctx, arg) {
+      if (arg && !setLanguage(arg)) return void out(c.red(tr`Verfügbar: ${Object.keys(LANGUAGES).join(", ")}\n`));
+      if (arg) savePrefs({ language: arg });
+      out(c.gray(tr`Sprache: ${LANGUAGES[language()]}\n`));
+    },
+  },
+  {
+    name: "notify",
+    args: "[on|off]",
+    get description() {
+      return tr`Signal, wenn kodo fertig ist oder eine Freigabe braucht`;
+    },
+    complete: () => [{ value: "on" }, { value: "off" }],
+    run(_ctx, arg) {
+      if (arg === "on" || arg === "off") savePrefs({ notify: arg === "on" });
+      out(c.gray(tr`Signal: ${loadPrefs().notify === false ? tr`aus` : tr`an, wenn das Fenster im Hintergrund ist`}\n`));
+    },
+  },
+  {
+    get name() {
+      return language() === "en" ? "dataflow" : "datenfluss";
+    },
+    aliases: ["datenfluss", "dataflow"],
+    get description() {
+      return tr`zeigen, welche Daten an welchen Dienst gingen`;
+    },
+    run(ctx) {
+      const flows = ctx.agent.flows;
+      if (!flows.length) return void out(c.gray(tr`Noch keine Anfrage gesendet.\n`));
+      out(`\n${c.bold(tr`Datenfluss dieser Sitzung`)} ${c.gray(tr`(nur im Arbeitsspeicher, wird nirgends gespeichert)`)}\n`);
+      flows.forEach((f, n) => {
+        const time = f.time.toTimeString().slice(0, 8);
+        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(purposeText(f.purpose))} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)} · ${f.model}${f.delivered ? "" : c.yellow(tr`  nicht zugestellt`)}\n`);
+        for (const i of f.items) out(`    ${c.gray("•")} ${i.label} ${c.gray(fmtBytes(i.bytes))}\n`);
+        if (!f.items.length) out(c.gray(tr`    (nichts Neues – nur der bisherige Verlauf)\n`));
+        out(c.gray(tr`    gesamt gesendet: ${fmtBytes(f.totalBytes)} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n`));
+      });
+      out(c.gray(tr`\nOb der Anbieter Daten speichert oder zum Training nutzt, regeln seine Bedingungen – nicht kodo.\n`));
+    },
+  },
+  {
+    get name() {
+      return language() === "en" ? "policy" : "richtlinie";
+    },
+    aliases: ["richtlinie", "policy"],
+    get description() {
+      return tr`Admin-Freigabeliste und Speicher-Einstellungen anzeigen`;
+    },
     run(ctx) {
       const p = activePolicy();
       out("\n");
       if (!p) {
-        out(`${c.bold("Keine Admin-Richtlinie aktiv.")} ${c.gray("Anbieter kommen aus ~/.kodo/config.json.")}\n`);
+        out(`${c.bold(tr`Keine Admin-Richtlinie aktiv.`)} ${c.gray(tr`Anbieter kommen aus ~/.kodo/config.json.`)}\n`);
       } else {
-        out(`${c.bold("Admin-Richtlinie aktiv")} ${c.gray(p.source)}${p.system ? "" : c.yellow("  (Testdatei, nicht systemweit geschützt)")}\n`);
+        out(`${c.bold(tr`Admin-Richtlinie aktiv`)} ${c.gray(p.source)}${p.system ? "" : c.yellow(tr`  (Testdatei, nicht systemweit geschützt)`)}\n`);
         for (const pp of p.providers) {
-          out(`  ${c.cyan(pp.name)} ${c.gray(`(${pp.id}, ${pp.type})`)}\n    Endpunkt: ${pp.baseURL}\n    Modelle:  ${pp.models.join(", ")}\n`);
+          out(tr`  ${c.cyan(pp.name)} ${c.gray(`(${pp.id}, ${pp.type})`)}\n    Endpunkt: ${pp.baseURL}\n    Modelle:  ${pp.models.join(", ")}\n`);
         }
-        out(c.gray("  Jede Anfrage wird vor dem Senden gegen diese Liste geprüft; andere Adressen blockiert kodo.\n"));
+        out(c.gray(tr`  Jede Anfrage wird vor dem Senden gegen diese Liste geprüft; andere Adressen blockiert kodo.\n`));
       }
-      out(`\n${c.bold("Aktuelles Ziel")}  ${ctx.agent.provider.label} · ${ctx.agent.provider.endpoint} · ${ctx.agent.opts.model}\n`);
+      out(`\n${c.bold(tr`Aktuelles Ziel`)}  ${ctx.agent.provider.label} · ${ctx.agent.provider.endpoint} · ${ctx.agent.opts.model}\n`);
       out(
-        `${c.bold("Befehlsregeln")}  ohne Rückfrage: ${clean(ctx.agent.opts.rules?.allow.join(", ") || "keine")} · gesperrt: ${clean(ctx.agent.opts.rules?.deny.join(", ") || "keine")}\n${c.bold("Speicherung")}    Sitzungen: ${storage.sessions ? c.yellow("an") : c.green("aus")} · Eingabeverlauf: ${storage.history ? c.yellow("an") : c.green("aus")} · Telemetrie: ${c.green("keine")}\n`,
+        tr`${c.bold(tr`Befehlsregeln`)}  ohne Rückfrage: ${clean(ctx.agent.opts.rules?.allow.join(", ") || tr`keine`)} · gesperrt: ${clean(ctx.agent.opts.rules?.deny.join(", ") || tr`keine`)}\n${c.bold(tr`Speicherung`)}    Sitzungen: ${storage.sessions ? c.yellow(tr`an`) : c.green(tr`aus`)} · Eingabeverlauf: ${storage.history ? c.yellow(tr`an`) : c.green(tr`aus`)} · Telemetrie: ${c.green(tr`keine`)}\n`,
       );
     },
   },
   {
     name: "cost",
-    description: "Token-Verbrauch, Kosten und Kontext-Auslastung",
+    get description() {
+      return tr`Token-Verbrauch, Kosten und Kontext-Auslastung`;
+    },
     run(ctx) {
       out(c.gray(ctx.agent.costString() + "\n"));
       const ctxStr = ctx.agent.contextString();
       const limit = ctx.agent.contextLimit;
-      out(c.gray((ctxStr || "Kontext: noch nicht gemessen") + (limit ? "" : " (Größe des Kontextfensters unbekannt – in der Konfiguration unter limit.context angeben)") + "\n"));
+      out(c.gray((ctxStr || tr`Kontext: noch nicht gemessen`) + (limit ? "" : tr` (Größe des Kontextfensters unbekannt – in der Konfiguration unter limit.context angeben)`) + "\n"));
     },
   },
   {
     name: "exit",
     aliases: ["quit"],
-    description: "kodo beenden",
+    get description() {
+      return tr`kodo beenden`;
+    },
     run: (ctx) => ctx.exit(),
   },
 ];
@@ -322,7 +422,7 @@ export function findCommand(name: string, custom: Command[] = []): Command | und
  */
 export async function loadCustomCommands(root: string): Promise<Command[]> {
   const found = new Map<string, Command>();
-  for (const [dir, where] of [[nodePath.join(kodoHome(), "commands"), "eigener Befehl"], [nodePath.join(root, ".kodo", "commands"), "Projekt-Befehl"]] as const) {
+  for (const [dir, where] of [[nodePath.join(kodoHome(), "commands"), tr`eigener Befehl`], [nodePath.join(root, ".kodo", "commands"), tr`Projekt-Befehl`]] as const) {
     for (const file of (await fs.readdir(dir).catch(() => [])).filter((f) => f.endsWith(".md")).sort()) {
       const name = file.slice(0, -3).toLowerCase();
       if (!/^[a-z0-9][\w-]*$/.test(name) || findCommand(name)) continue; // built-in commands cannot be replaced
@@ -342,38 +442,47 @@ export async function loadCustomCommands(root: string): Promise<Command[]> {
   return [...found.values()];
 }
 
-const COMMIT_PROMPT = `Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.`;
+const commitPrompt = () => tr`Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.`;
 
 async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) {
-  if (!(await isGitRepo(ctx.root))) return void out(c.gray("Kein Git-Projekt.\n"));
+  if (!(await isGitRepo(ctx.root))) return void out(c.gray(tr`Kein Git-Projekt.\n`));
   const p = await pendingCommit(ctx.root);
-  if (p.outside) return void out(c.yellow(`${p.outside} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n`));
-  if (p.skipped.length) out(c.yellow(`Nicht dabei (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
-  if (!p.files.length) return void out(c.gray("Nichts zu committen.\n"));
+  if (p.outside) return void out(c.yellow(tr`${p.outside} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n`));
+  if (p.skipped.length) out(c.yellow(tr`Nicht dabei (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
+  if (!p.files.length) return void out(c.gray(tr`Nichts zu committen.\n`));
   let message = arg;
   if (!message) {
     const diff = await diffText(ctx.root, p);
     const log = await gitText(ctx.root, ["log", "-5", "--format=%s"]).catch(() => "");
-    const cut = diff.length > 60_000 ? diff.slice(0, 60_000) + "\n[… Diff gekürzt]" : diff;
-    message = await ctx.agent.draft(`${COMMIT_PROMPT}\n\nLetzte Commits:\n${log || "(keine)"}\n\nDateien:\n${p.files.join("\n")}\n\nDiff:\n${cut}`, "Commit-Nachricht", signal);
+    const cut = diff.length > 60_000 ? diff.slice(0, 60_000) + tr`\n[… Diff gekürzt]` : diff;
+    message = await ctx.agent.draft(tr`${commitPrompt()}\n\nLetzte Commits:\n${log || tr`(keine)`}\n\nDateien:\n${p.files.join("\n")}\n\nDiff:\n${cut}`, "Commit-Nachricht", signal);
     message = message.replace(/^```\w*\n?|\n?```$/g, "").trim();
-    if (!message) return void out(c.red("Das Modell hat keine Nachricht geliefert. Mit /commit <nachricht> selbst angeben.\n"));
+    if (!message) return void out(c.red(tr`Das Modell hat keine Nachricht geliefert. Mit /commit <nachricht> selbst angeben.\n`));
   }
-  out(`\n${c.bold(p.staged ? "Vorgemerkte Dateien" : "Alle Änderungen")} (${p.files.length})\n${p.files.map((f) => `  ${clean(f)}`).join("\n")}\n`);
-  if (p.stagedSecrets.length) out(c.yellow(`⚠ Darunter mögliche Zugangsdaten: ${p.stagedSecrets.join(", ")}\n`));
-  out(`\n${c.bold("Nachricht")}\n${clean(message).split("\n").map((l) => `  ${l}`).join("\n")}\n`);
+  out(`\n${c.bold(p.staged ? tr`Vorgemerkte Dateien` : tr`Alle Änderungen`)} (${p.files.length})\n${p.files.map((f) => `  ${clean(f)}`).join("\n")}\n`);
+  if (p.stagedSecrets.length) out(c.yellow(tr`⚠ Darunter mögliche Zugangsdaten: ${p.stagedSecrets.join(", ")}\n`));
+  out(`\n${c.bold(tr`Nachricht`)}\n${clean(message).split("\n").map((l) => `  ${l}`).join("\n")}\n`);
   if (!ctx.agent.opts.ask) return;
-  const hint = "j ja · n nein · oder eigene Nachricht tippen";
   let answer = "";
   while (!answer) {
     try {
-      answer = (await ctx.agent.opts.ask(c.yellow(`  So committen? [${hint}]: `), { label: "So committen?", hint, signal })).trim();
+      answer = (
+        await askUser(ctx.agent.opts.ask, {
+          label: tr`So committen?`,
+          options: [
+            { key: yesKey(), text: tr`Ja` },
+            { key: "n", text: tr`Nein` },
+          ],
+          other: tr`oder eigene Nachricht tippen`,
+          signal,
+        })
+      ).trim();
     } catch {
       answer = "n";
     }
     if (signal.aborted) answer = "n";
   }
-  if (["n", "nein", "no"].includes(answer.toLowerCase())) return void out(c.gray("Nicht committet.\n"));
+  if (["n", "nein", "no"].includes(answer.toLowerCase())) return void out(c.gray(tr`Nicht committet.\n`));
   if (!["j", "ja", "y", "yes"].includes(answer.toLowerCase())) message = answer;
   out(c.green(`✓ ${await commit(ctx.root, p, message)}\n`));
 }
@@ -427,7 +536,7 @@ export function commandSuggestions(ctx: CommandContext, line: string): { items: 
 
 function setMode(ctx: CommandContext, mode: "plan" | "build") {
   ctx.agent.mode = mode;
-  out(c.gray("Modus: ") + modeLabel(mode) + "\n");
+  out(c.gray(tr`Modus: `) + modeLabel(mode) + "\n");
 }
 
 function switchProvider(ctx: CommandContext, make: () => ReturnType<typeof resolveProvider>) {
@@ -443,18 +552,21 @@ function switchProvider(ctx: CommandContext, make: () => ReturnType<typeof resol
 export function printHelp(custom: Command[] = []) {
   const all = [...COMMANDS, ...custom];
   const w = Math.max(...all.map((x) => x.name.length + (x.args ? x.args.length + 1 : 0))) + 3;
-  out(`\n${c.bold("Befehle")}  ${c.gray("(tippe / für das Auswahlmenü)")}\n`);
+  out(`\n${c.bold(tr`Befehle`)}  ${c.gray(tr`(tippe / für das Auswahlmenü)`)}\n`);
   for (const cmd of all) {
     const name = `/${cmd.name}${cmd.args ? " " + cmd.args : ""}`;
     out(`  ${c.cyan(name.padEnd(w))}${cmd.description}\n`);
   }
-  out(`
-${c.bold("Eingabe")}
-  ${c.cyan("@datei".padEnd(w))}Datei an die Nachricht anhängen (mit Vorschlägen)
-  ${c.cyan("!befehl".padEnd(w))}Shell-Befehl direkt ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell
+  out(tr`
+${c.bold(tr`Eingabe`)}
+  ${c.cyan(tr`@datei`.padEnd(w))}Datei an die Nachricht anhängen (mit Vorschlägen)
+  ${c.cyan(tr`!befehl`.padEnd(w))}Shell-Befehl direkt ausführen; die Ausgabe geht mit der nächsten Nachricht ans Modell
   ${c.cyan("Tab".padEnd(w))}bei leerer Zeile: Plan/Build wechseln
   ${c.cyan("↑ ↓".padEnd(w))}im Menü auswählen, sonst Verlauf früherer Eingaben
-  ${c.cyan("Strg+C".padEnd(w))}laufende Antwort abbrechen (bei leerer Zeile: beenden)
+  ${c.cyan(tr`Strg+O`.padEnd(w))}Tool-Ausgaben und Datenfluss auf- und zuklappen
+  ${c.cyan(tr`Strg+F`.padEnd(w))}im Verlauf suchen
+  ${c.cyan(tr`Strg+P / N`.padEnd(w))}zur vorigen / nächsten eigenen Nachricht springen
+  ${c.cyan(tr`Strg+C`.padEnd(w))}laufende Antwort abbrechen (bei leerer Zeile: beenden)
 `);
 }
 
@@ -469,14 +581,14 @@ function toClipboard(text: string): Promise<boolean> {
 }
 
 function toMarkdown(s: Session): string {
-  let md = `# ${s.title || "kodo-Sitzung"}\n\n_Sitzung ${s.id} · ${s.model} · ${s.updatedAt.slice(0, 16).replace("T", " ")}_\n\n`;
+  let md = tr`# ${s.title || tr`kodo-Sitzung`}\n\n_Sitzung ${s.id} · ${s.model} · ${s.updatedAt.slice(0, 16).replace("T", " ")}_\n\n`;
   for (const m of s.messages as Array<{ role: string; content: unknown }>) {
     const blocks: Array<Record<string, unknown>> =
       typeof m.content === "string" ? [{ type: "text", text: m.content }] : ((m.content as Array<Record<string, unknown>>) ?? []);
     if (m.role === "system") continue;
     if (m.role === "user") {
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-      if (text) md += `## Du\n\n${text}\n\n`;
+      if (text) md += tr`## Du\n\n${text}\n\n`;
     } else if (m.role === "assistant") {
       const parts: string[] = [];
       for (const b of blocks) {

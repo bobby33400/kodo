@@ -1,0 +1,26 @@
+/** Display settings kodo changes itself (/theme, /language, /notify): ~/.kodo/ui.json. No keys, no prompts. */
+import fs from "node:fs";
+import nodePath from "node:path";
+import { kodoHome } from "./config.ts";
+
+export interface Prefs {
+  theme?: string;
+  language?: string;
+  notify?: boolean;
+}
+
+const file = () => nodePath.join(kodoHome(), "ui.json");
+
+export function loadPrefs(): Prefs {
+  try {
+    const p = JSON.parse(fs.readFileSync(file(), "utf8")) as Prefs;
+    return p && typeof p === "object" ? p : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePrefs(change: Prefs) {
+  fs.mkdirSync(kodoHome(), { recursive: true });
+  fs.writeFileSync(file(), JSON.stringify({ ...loadPrefs(), ...change }, null, 2) + "\n");
+}
