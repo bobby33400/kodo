@@ -10,6 +10,7 @@ Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Cla
 - **Verlauf in Blöcken:** eigene Nachrichten hinterlegt, Tool-Aufrufe in je einer Zeile (`▸ Read  src/app.ts · 40 Zeilen`), Code und Diffs mit Syntaxfarben, Tabellen passen sich der Fensterbreite an
 - **Datenfluss in einer Zeile:** `↗ Firmen-KI · ki.example.com/v1 · app.ts, format.ts · 5,8 KB`; Einzelheiten mit Strg+O oder `/datenfluss`
 - **Freigaben zum Auswählen:** ↑ ↓ und Enter, oder `j`, `i`, `n` tippen. Vorausgewählt ist nichts.
+- **Aufgabenliste** bei größeren Aufträgen: Das Modell zeigt, was erledigt ist und woran es arbeitet
 - **Statusleiste** mit aktueller Tätigkeit und Dauer; **Seitenleiste** ab 120 Spalten mit Modell, Kontext, Verbrauch und geänderten Dateien
 
 **Farbschemata:** `/theme auto|dark|light|ocean|forest|mono`. `auto` richtet sich nach dem Hintergrund des Terminals.
@@ -25,8 +26,11 @@ kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
 | Tab | bei leerer Eingabe: Plan/Build wechseln; im Menü: übernehmen |
 | ↑ ↓ | im Menü auswählen, sonst frühere Eingaben |
 | PgUp / PgDn, Mausrad, Shift+↑↓ | im Verlauf scrollen; Esc oder Ende springt zurück nach unten |
-| Esc | laufende Antwort abbrechen |
-| Strg+C | abbrechen; bei leerer Eingabe: beenden |
+| Esc | laufende Antwort abbrechen; wartende Nachrichten kommen zurück ins Eingabefeld |
+| Esc Esc | bei leerer Eingabe: zu einer früheren Nachricht zurück und sie ändern (`/rewind`) |
+| Strg+C | abbrechen; Eingabe leeren (↑ holt sie zurück); bei leerer Eingabe zweimal: beenden |
+| Strg+G | Nachricht im eigenen Editor schreiben (`$VISUAL` oder `$EDITOR`) |
+| Strg+V | Bild aus der Zwischenablage anhängen (macOS); Text fügst du wie gewohnt mit Cmd+V ein |
 | Strg+O | Tool-Ausgaben und Datenfluss auf- und zuklappen |
 | Strg+F | im Verlauf suchen, auch in zugeklappten Ausgaben (↑ ältere, ↓ neuere Treffer, Esc beendet) |
 | Strg+P / Strg+N | zur vorigen / nächsten eigenen Nachricht |
@@ -41,17 +45,21 @@ Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste
 - **Streaming-Antworten** mit zusammengefasstem Denkprozess (grau, `✻`)
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
-- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`
+- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `tasks` (Aufgabenliste), `ask_user` (Rückfrage) und `present_plan` (Plan vorlegen)
 - **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `j` ja, `i` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
 - **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
 - **Eigene Befehle** als Markdown-Dateien, siehe unten.
 - **Befehlsmenü:** Tippt man `/`, erscheint eine Liste aller Befehle mit Beschreibung. Sie filtert beim Tippen; ↑/↓ wählen, Tab vervollständigt, Enter übernimmt bzw. führt aus, Esc schließt. Auch Argumente haben Vorschläge (Modelle bei `/model`, Anbieter bei `/provider`, Sitzungen bei `/load` …).
 - **`@datei`** hängt eine Datei an die Nachricht an, mit Vorschlägen aus dem Projekt beim Tippen (`@` + Teil des Namens). `@ordner` hängt die Ordnerliste an.
+- **Bilder:** `@bild.png`, eine Bilddatei ins Fenster ziehen oder Strg+V. PNG, JPEG, GIF und WebP bis 5 MB. Das Modell muss Bilder verstehen; lehnt der Server sie ab, sagt kodo das und nimmt das Bild wieder aus der Unterhaltung.
+- **Lange eingefügte Texte** erscheinen als `[Einfügung 1: 300 Zeilen]` und werden vollständig gesendet.
+- **Rückfragen mit Auswahl:** Ist etwas unklar, kann das Modell nachfragen und Antworten vorschlagen. Eigener Text geht immer.
+- **`/rewind`** (oder Esc Esc) geht zu einer früheren Nachricht zurück, auf Wunsch samt Dateiänderungen. Die Nachricht steht danach zum Ändern im Eingabefeld.
 - **`!befehl`** führt einen Shell-Befehl direkt aus (z. B. `!npm test`); die Ausgabe geht mit der nächsten Nachricht an das Modell.
 - **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig, in Git-Projekten auch die von Shell-Befehlen (außer an Dateien, die `.gitignore` ausschließt). Hast du eine Datei danach selbst geändert, bleibt sie unangetastet; `/undo force` überschreibt sie.
 - **Eingabeverlauf** mit ↑/↓, auch über Neustarts hinweg (`~/.kodo/history`).
-- **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`.
+- **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`. Ist der Plan fertig, legt das Modell ihn zur Freigabe vor; nach dem Ja setzt es ihn um. Von Hand: `/go`.
 - **Projektregeln:** `AGENTS.md`, `CLAUDE.md` oder `KODO.md` im Projektordner werden automatisch in den System-Prompt geladen.
 - **Sitzungen** lassen sich speichern und fortsetzen (`kodo -c`, `/sessions`, `/load <id>`) – nur wenn in `~/.kodo/config.json` `"storeSessions": true` gesetzt ist (Standard: aus, siehe unten).
 - **Kostenanzeige** nach jeder Antwort (Tokens, Cache-Treffer, ≈ $)
@@ -69,7 +77,9 @@ npm install
 npm link        # stellt den Befehl `kodo` bereit; er nutzt direkt diesen Ordner
 ```
 
-Anbieter einrichten – einer reicht:
+Beim ersten Start führt kodo durch die Einrichtung: Server, API-Key (verdeckt), Modell. Es testet die Verbindung und speichert in `~/.kodo/config.json`, nur für dich lesbar. Später erneut: `/setup` oder `kodo setup`.
+
+Ohne Einrichtung geht es auch mit Umgebungsvariablen, eine reicht:
 
 ```bash
 export OPENAI_API_KEY=sk-…            # OpenAI
@@ -225,6 +235,7 @@ Tests: `npm test` (alles) oder `npm run test:policy` (nur Freigabeliste und Date
 ## Benutzung
 
 ```bash
+kodo setup                            # Anbieter, Key und Modell einrichten
 kodo                                  # interaktiv im aktuellen Ordner
 kodo -d ~/code/mein-projekt           # anderer Projektordner
 kodo run "Füge Tests für utils.ts hinzu" --yolo   # einmalig, ohne Rückfragen
@@ -244,6 +255,9 @@ Tippe `/` für das Menü. Übersicht:
 | `/clear` (oder `/new`) | Verlauf und Bildschirm leeren, neue Sitzung |
 | `/sessions`, `/load <id>` | gespeicherte Sitzungen anzeigen / fortsetzen |
 | `/plan`, `/build` | Modus wechseln (oder Tab bei leerer Zeile) |
+| `/go` | den Plan umsetzen (wechselt in den Build-Modus) |
+| `/rewind` | zu einer früheren Nachricht zurück und sie ändern |
+| `/setup` | Anbieter, Key und Modell einrichten |
 | `/model <modell>` | Modell wechseln, auch `anbieter/modell`; mit Konfiguration nur die dort eingetragenen |
 | `/provider <name>` | Anbieter wechseln |
 | `/effort <stufe>` | Denktiefe (low, medium, high, xhigh, max) |
@@ -254,7 +268,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/check [befehl\|off]` | Prüfung nach Dateiänderungen festlegen |
 | `/skills`, `/skills new <name>` | Skills anzeigen, anlegen |
 | `/init` | AGENTS.md für das Projekt anlegen lassen |
-| `/copy` | letzte Antwort in die Zwischenablage |
+| `/copy`, `/copy code [n]` | letzte Antwort oder einen Code-Block daraus (ohne Nummer: den letzten) in die Zwischenablage |
 | `/export [datei]` | Unterhaltung als Markdown speichern |
 | `/yolo` | Rückfragen vor Änderungen an/aus |
 | `/datenfluss` | welche Daten an welchen Dienst gingen |
@@ -280,7 +294,9 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/app.ts` | Sitzungslogik für beide Oberflächen: senden, Befehle, `!`-Shell, Abbrechen |
 | `src/commands.ts` | alle `/`-Befehle mit Beschreibung und Vorschlägen |
 | `src/menu.ts` | das Auswahlmenü unter der Eingabezeile |
-| `src/files.ts` | `@`-Dateivorschläge und Anhängen von Dateien |
+| `src/files.ts` | `@`-Dateivorschläge, Anhängen von Dateien und Bildern |
+| `src/setup.ts` | Einrichtung: Server prüfen, Modelle holen, testen, speichern |
+| `src/external.ts` | eigener Editor, Bilder aus Zwischenablage und Drag & Drop |
 | `src/markdown.ts` | Markdown-Darstellung für gestreamten Text |
 | `src/config.ts` | Konfigurationsdatei (opencode-Format) |
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |

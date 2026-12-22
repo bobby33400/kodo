@@ -87,6 +87,7 @@ export function describeFlow(args: {
         answerBytes += bytes(JSON.stringify(part));
       } else if (role !== "user") continue;
       else if (b.type === "text") items.push(...textItems(b.text ?? ""));
+      else if (b.type === "image") items.push({ label: tr`Bild`, bytes: Math.round(((b as { source?: { data?: string } }).source?.data?.length ?? 0) * 0.75) });
       else if (b.type === "tool_result") {
         const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
         const call = calls.get(b.tool_use_id!);
@@ -154,6 +155,10 @@ function toolResultLabel(call: { name: string; input: Record<string, unknown> } 
       const range = typeof i.offset === "number" || typeof i.limit === "number" ? tr` (ab Zeile ${from})` : "";
       return tr`Dateiinhalt ${s(i.path)}${range}`;
     }
+    case "ask_user":
+      return tr`Deine Antwort auf eine Frage`;
+    case "present_plan":
+      return tr`Deine Antwort zum Plan`;
     case "skill":
       return `Skill ${s(i.name)}${i.file ? `: ${s(i.file)}` : ""}`;
     case "bash":

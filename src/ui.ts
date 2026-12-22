@@ -71,6 +71,8 @@ export interface Sink {
   block?(b: Block): void;
   /** result of the latest tool call */
   result?(r: ResultView): void;
+  /** remove everything from this line on */
+  cut?(line: number): void;
   /** remove everything shown so far */
   clear?(): void;
 }

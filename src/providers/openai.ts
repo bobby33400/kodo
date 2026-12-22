@@ -245,6 +245,7 @@ export function toOpenAIMessages(system: string, messages: MessageParam[]): Chat
       result.push({ role: "system", content: blocks.map((b) => ("text" in b ? b.text : "")).join("\n") });
     } else if (m.role === "user") {
       const texts: string[] = [];
+      const images: string[] = [];
       for (const b of blocks) {
         if (b.type === "tool_result") {
           const c = b.content;
@@ -252,9 +253,16 @@ export function toOpenAIMessages(system: string, messages: MessageParam[]): Chat
           result.push({ role: "tool", tool_call_id: b.tool_use_id, content: (b.is_error ? "ERROR: " : "") + body });
         } else if (b.type === "text") {
           texts.push(b.text);
+        } else if (b.type === "image" && b.source.type === "base64") {
+          images.push(`data:${b.source.media_type};base64,${b.source.data}`);
         }
       }
-      if (texts.length) result.push({ role: "user", content: texts.join("\n\n") });
+      if (images.length) {
+        result.push({
+          role: "user",
+          content: [...(texts.length ? [{ type: "text" as const, text: texts.join("\n\n") }] : []), ...images.map((url) => ({ type: "image_url" as const, image_url: { url } }))],
+        });
+      } else if (texts.length) result.push({ role: "user", content: texts.join("\n\n") });
     } else if (m.role === "assistant") {
       const text = blocks
         .filter((b) => b.type === "text")

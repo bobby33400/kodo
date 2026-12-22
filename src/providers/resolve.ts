@@ -51,7 +51,9 @@ export function resolveProvider(flag: string | undefined, modelFlag: string | un
     if (!m) throw new Error(tr`Für Anbieter "${id}" ist kein Modell angegeben (-m oder "models" in der Konfiguration).`);
     if (restricted && !p.models.includes(m)) throw notAllowed(tr`Modell "${id}/${m}"`, cfg);
     return {
-      provider: new OpenAIProvider({ label: p.label, baseURL: p.baseURL, apiKey: p.apiKey, defaultModel: m, contextLimits: p.contextLimits }),
+      provider: p.anthropic
+        ? new AnthropicProvider({ id: p.id, label: p.label, baseURL: p.baseURL, apiKey: p.apiKey, defaultModel: m })
+        : new OpenAIProvider({ id: p.id, label: p.label, baseURL: p.baseURL, apiKey: p.apiKey, defaultModel: m, contextLimits: p.contextLimits }),
       model: m,
     };
   };
@@ -112,6 +114,9 @@ export function modelChoices(cfg: KodoConfig): { value: string; hint: string }[]
   return CLAUDE_MODELS.map((m) => ({ value: m, hint: "Claude" }));
 }
 
+/** The admin has chosen the provider, only the personal key is missing. */
+export class MissingKeyError extends Error {}
+
 // ------------------------------------------------------------------ admin policy
 
 function policyList(policy: Policy): string {
@@ -128,7 +133,7 @@ function policyProvider(pp: PolicyProvider, model: string, cfg: KodoConfig) {
   const apiKey = userApiKey(cfg, pp.id) ?? (pp.apiKeyEnv ? process.env[pp.apiKeyEnv]?.trim() || undefined : undefined);
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(pp.baseURL + "/");
   if (!apiKey && !local) {
-    throw new Error(
+    throw new MissingKeyError(
       tr`Kein API-Key für "${pp.name}". Trag ihn in ~/.kodo/config.json unter provider.${pp.id}.options.apiKey ein` +
         (pp.apiKeyEnv ? tr` oder setze ${pp.apiKeyEnv}.` : "."),
     );

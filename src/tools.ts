@@ -66,7 +66,9 @@ const readFile = tool({
   },
   describe: (i) => i.path,
   async run(i, ctx) {
-    const text = await fs.readFile(await resolveInside(ctx.root, i.path), "utf8");
+    const buf = await fs.readFile(await resolveInside(ctx.root, i.path));
+    if (buf.subarray(0, 8000).includes(0)) throw new Error(tr`${i.path} ist keine Textdatei (${buf.length} Bytes). Bilder kann der Benutzer mit @ anhängen.`);
+    const text = buf.toString("utf8");
     const lines = text.replace(/\n$/, "").split("\n");
     if (!text) return tr`(leere Datei)`;
     const start = (i.offset ?? 1) - 1;
@@ -403,5 +405,77 @@ const skill = tool({
   },
 });
 
+// ---------------------------------------------------------------- talking to the user
+// These three are carried out by the agent itself (see Agent.execTool).
+const byAgent = async (): Promise<string> => {
+  throw new Error("handled by the agent");
+};
+
+const presentPlan = tool({
+  name: "present_plan",
+  mutating: false,
+  schema: z.object({ plan: z.string().min(1) }),
+  spec: {
+    name: "present_plan",
+    description: "Plan mode only: show the finished plan to the user and ask whether to carry it out. Use it once your research is done, not for answers to questions.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: { plan: { type: "string", description: "The plan in Markdown: goal, steps with the files involved, how it will be verified" } },
+      required: ["plan"],
+    },
+  },
+  describe: () => "",
+  run: byAgent,
+});
+
+const askUserTool = tool({
+  name: "ask_user",
+  mutating: false,
+  schema: z.object({ question: z.string().min(1).max(2000), options: z.array(z.string().min(1).max(300)).max(6).optional() }),
+  spec: {
+    name: "ask_user",
+    description:
+      "Ask the user one question when the answer changes what you do and you cannot find it out yourself. Give 2-5 short options when there are clear alternatives; the user can always type something else. Do not use it to ask for permission: tools ask for that themselves.",
+    input_schema: {
+      type: "object",
+      properties: {
+        question: { type: "string" },
+        options: { type: "array", items: { type: "string" }, description: "Possible answers, best one first" },
+      },
+      required: ["question"],
+    },
+  },
+  describe: (i) => i.question,
+  run: byAgent,
+});
+
+const taskList = tool({
+  name: "tasks",
+  mutating: false,
+  schema: z.object({ tasks: z.array(z.object({ title: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "done"]) })).max(20) }),
+  spec: {
+    name: "tasks",
+    description:
+      "Show the user a task list for work with three or more steps. Send the whole list each time: when you start, and whenever a step is finished or the plan changes. Keep exactly one task in_progress. Skip it for small jobs.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tasks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { title: { type: "string", description: "Short, starts with a verb" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
+            required: ["title", "status"],
+          },
+        },
+      },
+      required: ["tasks"],
+    },
+  },
+  describe: (i) => `${i.tasks.filter((t) => t.status === "done").length}/${i.tasks.length}`,
+  run: byAgent,
+});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill];
+export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill, presentPlan, askUserTool, taskList];

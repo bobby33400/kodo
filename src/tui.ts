@@ -15,7 +15,8 @@ import { Transcript, markMatches, type Hit } from "./transcript.ts";
 import { baseCodes, paint, setTerminalBackground, themeName } from "./theme.ts";
 import { loadPrefs } from "./prefs.ts";
 import type { Suggestion } from "./menu.ts";
-import { fmtTokens, type AskInfo } from "./agent.ts";
+import { TASK_MARK, fmtTokens, type AskInfo, type Task } from "./agent.ts";
+import { clipboardImage, droppedImage, editText, editorCommand } from "./external.ts";
 import { shortEndpoint } from "./dataflow.ts";
 import { activePolicy } from "./policy.ts";
 import { storage } from "./session.ts";
@@ -26,6 +27,8 @@ const ESC = "\x1b[";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const MAX_INPUT_ROWS = 6;
 const MAX_MENU_ROWS = 8;
+const MAX_CHOICES = 8;
+const MAX_TASK_ROWS = 6;
 const SIDEBAR_MIN_COLS = 120;
 const SIDEBAR_WIDTH = 34;
 const fg = (n: number) => `${ESC}38;5;${n}m`;
@@ -75,6 +78,11 @@ export class Tui {
   private pasted = "";
   /** long pastes: placeholder shown in the input box -> full text */
   private pastes = new Map<string, string>();
+  private lastEsc = 0;
+  /** short note in the status bar until the next key */
+  private hint = "";
+  /** while the user's own editor has the terminal */
+  private away = false;
   /** first Ctrl+C of two that quit kodo */
   private quitArmed = 0;
   private spinner = 0;
@@ -112,21 +120,68 @@ export class Tui {
     this.app.onExit = () => this.stop();
     this.app.agent.opts.ask = (_q, info) => this.ask(info);
     this.app.printStatus = false;
+    this.app.onEditInput = (text) => this.setInput(this.collapse(text));
 
-    const stdout = process.stdout;
-    stdout.write(`${ESC}?1049h${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1000h${ESC}?1006h` : "") +
-        // report focus (for notifications) and the background color (for the auto theme)
-        `${ESC}?1004h\x1b]11;?\x1b\\`);
+    this.openScreen();
     process.stdin.setRawMode(true);
     process.stdin.resume();
     process.stdin.on("data", this.onData);
     emitKeypressEvents(this.keyStream);
     this.keyStream.on("keypress", (str: string | undefined, key: Key) => this.onKey(str, key ?? {}));
-    stdout.on("resize", this.onResize);
+    process.stdout.on("resize", this.onResize);
     process.on("exit", restoreTerminal);
 
     this.render();
     return new Promise((resolve) => (this.done = resolve));
+  }
+
+  /** Start something as if the user had typed it (first start: /setup). */
+  begin(command: string) {
+    void this.process(command);
+  }
+
+  private openScreen() {
+    process.stdout.write(`${ESC}?1049h${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1000h${ESC}?1006h` : "") +
+        // report focus (for notifications) and the background color (for the auto theme)
+        `${ESC}?1004h\x1b]11;?\x1b\\`);
+  }
+
+  /** Ctrl+G: write the message in the user's own editor. */
+  private async openEditor() {
+    if (this.pendingAsk?.secret || this.search) return;
+    this.away = true;
+    process.stdin.off("data", this.onData);
+    process.stdin.setRawMode(false);
+    process.stdin.pause();
+    restoreTerminal();
+    const text = await editText(this.expand(this.input)).catch(() => null);
+    this.away = false;
+    this.openScreen();
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on("data", this.onData);
+    this.prevFrame = [];
+    if (text === null) {
+      this.transcript.write(c.red(tr`\n✖ Der Editor "${editorCommand()}" ließ sich nicht starten oder wurde mit Fehler beendet. Festlegen mit: export EDITOR=…\n`));
+      return this.scheduleRender();
+    }
+    this.setInput(this.collapse(text));
+  }
+
+  /** Ctrl+V: attach the picture in the clipboard (text is pasted by the terminal itself). */
+  private async pasteImage() {
+    const file = await clipboardImage();
+    if (file) this.insert(this.pictureToken(file));
+    else {
+      this.hint = tr`In der Zwischenablage ist kein Bild`;
+      this.scheduleRender();
+    }
+  }
+
+  private pictureToken(file: string): string {
+    const token = tr`[Bild ${this.app.pictures.size + 1}: ${file.split("/").at(-1)!}]`;
+    this.app.pictures.set(token, file);
+    return token;
   }
 
   stop() {
@@ -154,9 +209,10 @@ export class Tui {
       this.endSearch(false);
       this.pendingAsk = { ...info, selected: -1, resolve };
       this.saved = this.input;
-      this.notify(`kodo: ${info.label}`, 0);
-      this.typingOn = Date.now() - this.lastKeyAt < 1200;
-      this.setInput("");
+      if (info.kind !== "input") this.notify(`kodo: ${info.label}`, 0);
+      // kodo's own questions follow a key press of the user: what comes next is the answer
+      this.typingOn = info.kind !== "input" && Date.now() - this.lastKeyAt < 1200;
+      this.setInput(info.initial ?? "");
       this.scheduleRender();
     });
   }
@@ -231,7 +287,9 @@ export class Tui {
     }
     if (key.name === "paste-end") {
       this.pasting = false;
-      return this.insert(this.search ? this.pasted.split("\n")[0]! : this.collapse(this.pasted));
+      if (this.search || this.pendingAsk?.kind === "input") return this.insert(this.pasted.trim().split("\n")[0]!);
+      const picture = this.pendingAsk ? null : droppedImage(this.pasted);
+      return this.insert(picture ? this.pictureToken(picture) : this.collapse(this.pasted));
     }
     if (this.pasting) {
       if (key.name === "return" || key.name === "enter") this.pasted += "\n";
@@ -251,6 +309,9 @@ export class Tui {
       this.prevFrame = [];
       return this.render();
     }
+    this.hint = "";
+    if (key.ctrl && key.name === "g") return void this.openEditor();
+    if (key.ctrl && key.name === "v") return void this.pasteImage();
     if (key.ctrl && key.name === "o") {
       this.transcript.expanded = !this.transcript.expanded;
       return this.scheduleRender();
@@ -258,10 +319,12 @@ export class Tui {
     if (key.ctrl && key.name === "f") return this.search ? this.endSearch() : this.startSearch();
     if (key.ctrl && (key.name === "p" || key.name === "n")) return this.jump(key.name === "p" ? -1 : 1);
     if (this.search && this.searchKey(key)) return;
-    if (this.pendingAsk && !this.input && ["up", "down", "left", "right", "tab"].includes(key.name ?? "")) {
+    // questions kodo asks on its own behalf (setup, rewind) can be cancelled
+    if (this.pendingAsk && !this.app.busy && key.name === "escape") return this.endAsk("");
+    if (this.pendingAsk && (!this.input || this.pendingAsk.filter) && this.choices.length && ["up", "down", "tab", ...(this.input ? [] : ["left", "right"])].includes(key.name ?? "")) {
       const a = this.pendingAsk;
       const back = key.name === "up" || key.name === "left" || (key.name === "tab" && key.shift);
-      const n = a.options.length;
+      const n = this.choices.length;
       a.selected = a.selected < 0 ? (back ? n - 1 : 0) : (a.selected + (back ? n - 1 : 1)) % n;
       return this.scheduleRender();
     }
@@ -301,6 +364,16 @@ export class Tui {
       case "escape":
         if (this.app.busy) this.abort();
         else if (this.scroll) this.scrollBy(-this.scroll);
+        else if (!this.input && this.app.agent.turns.length && !this.processing) {
+          // pressed quickly, both arrive as one key
+          if (key.sequence === "\x1b\x1b" || Date.now() - this.lastEsc < 800) {
+            this.lastEsc = 0;
+            return void this.process("/rewind");
+          }
+          this.lastEsc = Date.now();
+          this.hint = tr`Nochmal Esc: frühere Nachricht ändern`;
+          this.scheduleRender();
+        }
         return;
       case "tab":
         if (!this.input && !this.pendingAsk && !this.app.busy) this.app.toggleMode();
@@ -309,7 +382,7 @@ export class Tui {
         if (key.meta || key.ctrl) return this.deleteWordBack();
         if (this.cursor > 0) {
           // a placeholder goes as a whole
-          const token = [...this.pastes.keys()].find((k) => this.input.slice(0, this.cursor).endsWith(k));
+          const token = [...this.pastes.keys(), ...this.app.pictures.keys()].find((k) => this.input.slice(0, this.cursor).endsWith(k));
           const prev = token?.length ?? prevCharLen(this.input, this.cursor);
           this.input = this.input.slice(0, this.cursor - prev) + this.input.slice(this.cursor);
           this.cursor -= prev;
@@ -435,7 +508,8 @@ export class Tui {
 
   private ctrlC() {
     if (this.search) return this.endSearch();
-    if (this.app.busy || this.pendingAsk) return this.abort();
+    if (this.pendingAsk && !this.app.busy) return this.endAsk("");
+    if (this.app.busy) return this.abort();
     if (this.input) {
       this.history.unshift(this.input); // ↑ brings the draft back
       return this.setInput("");
@@ -502,7 +576,9 @@ export class Tui {
 
   private afterEdit() {
     this.histIdx = -1;
-    if (this.pendingAsk && this.input) this.pendingAsk.selected = -1;
+    const a = this.pendingAsk;
+    // while filtering: the exact name if there is one, otherwise the first match
+    if (a) a.selected = a.filter && this.input && this.choices.length ? Math.max(0, this.choices.findIndex((o) => o.key === this.input.trim())) : -1;
     if (this.search) this.updateSearch();
     this.updateMenu();
     this.scheduleRender();
@@ -563,11 +639,14 @@ export class Tui {
   private submit() {
     const text = this.input;
     if (this.pendingAsk) {
-      const choice = this.pendingAsk.options[this.pendingAsk.selected];
+      const a = this.pendingAsk;
+      const typed = text.trim();
+      const choice = this.choices[a.selected];
       // Enter only counts after choosing or typing an answer
-      if (!text.trim() && !choice) return;
-      this.transcript.write(c.gray(`  ↳ ${text.trim() || choice!.text}\n`));
-      return this.endAsk(text.trim() ? this.expand(text) : choice!.key);
+      if (!typed && !choice) return;
+      const shown = a.secret ? "••••••••" : choice ? choice.text : (a.options.find((o) => o.key === typed)?.text ?? typed);
+      this.transcript.write(c.gray(a.kind === "input" ? `${a.label}  ${shown}\n` : `  ↳ ${shown}\n`));
+      return this.endAsk(choice ? choice.key : this.expand(text));
     }
     if (!text.trim()) return;
     this.history.unshift(text);
@@ -585,6 +664,7 @@ export class Tui {
     let next: string | undefined = text;
     while (next !== undefined && !this.stopped) {
       this.busySince = 0;
+      this.app.agent.nextMark = this.transcript.end;
       this.echo(next);
       await this.app.handleInput(this.expand(next));
       next = this.queue.shift();
@@ -660,7 +740,8 @@ export class Tui {
     let cursorRow = 0;
     let cursorCol = 0;
     let i = 0;
-    for (const ch of this.input) {
+    const shown = this.pendingAsk?.secret ? "•".repeat(this.input.length) : this.input;
+    for (const ch of shown) {
       if (i === this.cursor) [cursorRow, cursorCol] = [rows.length - 1, w];
       i += ch.length;
       if (ch === "\n") {
@@ -691,12 +772,52 @@ export class Tui {
 
   /** rows for the choices of an open question */
   private get choiceRows() {
-    return this.pendingAsk?.options.length ?? 0;
+    return Math.min(MAX_CHOICES, this.choices.length);
+  }
+
+  /** options of the open question that match what is typed */
+  private get choices() {
+    const a = this.pendingAsk;
+    if (!a) return [];
+    const q = a.filter ? this.input.trim().toLowerCase() : "";
+    return q ? a.options.filter((o) => o.text.toLowerCase().includes(q)) : a.options;
+  }
+
+  /** Task list above the input box (in the sidebar when it is open). */
+  private taskRows(width: number, max: number): string[] {
+    const tasks = this.app.agent.tasks;
+    if (!tasks.length) return [];
+    const done = tasks.filter((t) => t.status === "done").length;
+    const color: Record<Task["status"], number> = { pending: theme.faint, in_progress: theme.amber, done: theme.green };
+    // keep the current task in view
+    const at = Math.max(0, tasks.findIndex((t) => t.status === "in_progress"));
+    const room = Math.max(1, max - 1);
+    const from = Math.max(0, Math.min(at - 1, tasks.length - room));
+    return [
+      `${fg(theme.faint)}${tr`Aufgaben`} ${done}/${tasks.length}${FG0}`,
+      ...tasks.slice(from, from + room).map((t) => {
+        const text = truncate(t.title, width - 2);
+        return `${fg(color[t.status])}${TASK_MARK[t.status]}${FG0} ${t.status === "in_progress" ? text : `${fg(theme.muted)}${text}${FG0}`}`;
+      }),
+    ];
+  }
+
+  private get taskPanel(): string[] {
+    if (this.sidebar || this.pendingAsk) return [];
+    if (this.rows < 18) {
+      // short window: only the current task
+      const { tasks } = this.app.agent;
+      const now = tasks.find((t) => t.status === "in_progress");
+      if (!now || this.rows < 10) return [];
+      const count = `${tasks.filter((t) => t.status === "done").length}/${tasks.length}`;
+      return [`  ${fg(theme.amber)}${TASK_MARK.in_progress}${FG0} ${truncate(now.title, this.mainWidth - 8 - count.length)} ${fg(theme.faint)}${count}${FG0}`];
+    }
+    return this.taskRows(this.mainWidth - 4, MAX_TASK_ROWS).map((r) => `  ${r}`);
   }
 
   /** transcript rows = screen minus input box (borders + rows) and status bar */
   private viewportHeight() {
-    return Math.max(3, this.rows - this.inputHeight() - this.choiceRows - 3);
+    return Math.max(3, this.rows - this.inputHeight() - this.choiceRows - this.taskPanel.length - 3);
   }
 
   private get accent() {
@@ -744,11 +865,11 @@ export class Tui {
   }
 
   private render() {
-    if (this.stopped) return;
+    if (this.stopped || this.away) return;
     const rows = this.rows;
     const mainW = this.mainWidth;
     const agent = this.app.agent;
-    const acc = this.pendingAsk ? theme.coral : this.search ? theme.teal : this.accent;
+    const acc = this.pendingAsk ? (this.pendingAsk.kind && this.pendingAsk.kind !== "approval" ? theme.teal : theme.coral) : this.search ? theme.teal : this.accent;
     const layout = this.inputLayout();
     const ih = Math.min(MAX_INPUT_ROWS, layout.rows.length);
     const vh = this.viewportHeight();
@@ -800,10 +921,13 @@ export class Tui {
       view.splice(view.length - panel.length, panel.length, ...panel);
     }
     main.push(...view);
+    const panel = this.taskPanel;
+    main.push(...panel);
 
     // ---- input box
     const border = (s: string) => `${fg(acc)}${s}${FG0}`;
-    const badgeText = this.pendingAsk ? tr` FREIGABE ` : this.search ? tr` SUCHE ` : agent.mode === "plan" ? " PLAN " : " BUILD ";
+    const kind = this.pendingAsk?.kind ?? "approval";
+    const badgeText = this.pendingAsk ? (kind === "approval" ? tr` FREIGABE ` : kind === "question" ? tr` FRAGE ` : tr` EINGABE `) : this.search ? tr` SUCHE ` : agent.mode === "plan" ? " PLAN " : " BUILD ";
     const badge = `${bg(acc)}${fg(16)}${ESC}1m${badgeText}${ESC}22m${FG0}${BG0}`;
     let rightLabel = "";
     if (this.pendingAsk) rightLabel = `${fg(theme.coral)}${truncate(this.pendingAsk.label, Math.max(10, mainW - 24))}${FG0}`;
@@ -817,12 +941,16 @@ export class Tui {
     main.push(border("╭─") + badge + border("─".repeat(Math.max(0, topFill))) + (rightLabel ? ` ${rightLabel} ` + border("─") : "") + border("╮"));
 
     // choices of an open question; nothing is preselected
-    this.pendingAsk?.options.forEach((o, i) => {
+    const choices = this.choices;
+    const firstChoice = Math.max(0, Math.min((this.pendingAsk?.selected ?? 0) - MAX_CHOICES + 1, choices.length - MAX_CHOICES));
+    choices.slice(firstChoice, firstChoice + MAX_CHOICES).forEach((o, n) => {
+      const i = firstChoice + n;
       const on = i === this.pendingAsk!.selected;
       const text = ` ${on ? "›" : " "} ${o.text}`;
-      const keyHint = `${o.key} `;
-      const line = padTo(truncate(text, mainW - 6), mainW - 6) + keyHint;
-      main.push(border("│") + " " + (on ? `${bg(theme.panelHi)}${ESC}1m${line}${ESC}22m${BG0}` : `${line.slice(0, -2)}${fg(theme.faint)}${keyHint}${FG0}`) + " " + border("│"));
+      // long lists are not chosen by letter
+      const keyHint = o.key.length > 2 ? "  " : `${o.key} `.padStart(2);
+      const line = padTo(truncate(text, mainW - 4 - keyHint.length), mainW - 4 - keyHint.length) + keyHint;
+      main.push(border("│") + " " + (on ? `${bg(theme.panelHi)}${ESC}1m${line}${ESC}22m${BG0}` : `${line.slice(0, line.length - keyHint.length)}${fg(theme.faint)}${keyHint}${FG0}`) + " " + border("│"));
     });
 
     const top = Math.max(0, Math.min(layout.cursorRow - ih + 1, layout.rows.length - ih));
@@ -832,7 +960,9 @@ export class Tui {
       let text = layout.rows[idx] ?? "";
       if (idx === 0 && !this.input) {
         text = this.pendingAsk
-          ? tr`${fg(theme.faint)}↑ ↓ wählen und Enter · ${this.pendingAsk.other}${FG0}`
+          ? choices.length
+            ? tr`${fg(theme.faint)}↑ ↓ wählen und Enter · ${this.pendingAsk.other}${FG0}`
+            : `${fg(theme.faint)}${this.pendingAsk.other}${FG0}`
           : this.search
             ? tr`${fg(theme.faint)}im Verlauf suchen …${FG0}`
           : `${fg(theme.faint)}${this.app.busy ? tr`nächste Nachricht tippen – wird nach der Antwort gesendet` : tr`Nachricht an kodo …`}${FG0}`;
@@ -852,7 +982,7 @@ export class Tui {
     let left: string;
     const right = this.sidebar ? "" : this.contextGauge(10) + this.costLabel();
     const room = mainW - 3 - displayWidth(right);
-    if (this.pendingAsk) left = tr`${fg(theme.coral)}●${FG0} wartet auf deine Freigabe`;
+    if (this.pendingAsk) left = kind === "approval" ? tr`${fg(theme.coral)}●${FG0} wartet auf deine Freigabe` : `${fg(theme.teal)}●${FG0} ${tr`wartet auf deine Antwort`}${this.app.busy ? "" : ` ${fg(theme.faint)}· ${tr`Esc bricht ab`}${FG0}`}`;
     else if (this.app.busy) {
       const time = this.busySince ? ` ${fg(theme.faint)}${duration(Date.now() - this.busySince)}${FG0}` : "";
       left = `${fg(acc)}${SPINNER[this.spinner]}${FG0} ${this.activityText || tr`arbeitet`}${time} ${fg(theme.faint)}· ${tr`Esc bricht ab`}${FG0}`;
@@ -862,6 +992,8 @@ export class Tui {
       left = [tr`● bereit${took}${keys}`, tr`● bereit${took}`].find((t) => displayWidth(t) <= room) ?? "●";
       left = `${fg(theme.faint)}${left}${FG0}`;
     }
+    if (this.hint) left = `${fg(theme.teal)}${this.hint}${FG0}`;
+    else if (agent.mode === "plan" && !this.app.busy && !this.pendingAsk && agent.messages.length) left = `${fg(theme.violet)}${tr`Plan passt? /go setzt ihn um`}${FG0}`;
     if (this.quitArmed && Date.now() - this.quitArmed < 3000) {
       left = `${fg(theme.amber)}${tr`Nochmal Strg+C beendet kodo`}${storage.sessions ? "" : tr` – die Unterhaltung wird nicht gespeichert`}${FG0}`;
     }
@@ -881,7 +1013,7 @@ export class Tui {
       if (this.prevFrame[r] !== line) buf += `${ESC}${r + 1};1H${base}${paint(line)}${ESC}0m${base}${ESC}K`;
     }
     this.prevFrame = frame;
-    const cursorY = vh + 2 + this.choiceRows + (layout.cursorRow - top);
+    const cursorY = vh + panel.length + 2 + this.choiceRows + (layout.cursorRow - top);
     const cursorX = 5 + layout.cursorCol;
     buf += `${ESC}${cursorY};${cursorX}H${ESC}?25h`;
     process.stdout.write(buf);
@@ -923,6 +1055,12 @@ export class Tui {
     ).length;
     lines.push(`${fg(theme.faint)}${agent.session.id} · ${userMsgs} ${userMsgs === 1 ? tr`Nachricht` : tr`Nachrichten`}${FG0}`);
     gap();
+    const tasks = this.taskRows(w, 9);
+    if (tasks.length) {
+      head(tr`AUFGABEN`);
+      lines.push(...tasks.slice(1));
+      gap();
+    }
     head(tr`MODELL`);
     lines.push(truncate(agent.provider.label, w));
     lines.push(`${fg(theme.muted)}${truncate(agent.opts.model, w - 12)}${fg(theme.faint)} · ${agent.opts.effort}${FG0}`);

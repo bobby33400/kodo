@@ -2,7 +2,7 @@ import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { spawn } from "node:child_process";
-import { askUser, yesKey, type Agent, type Effort } from "./agent.ts";
+import { askUser, yesKey, type Agent, type Effort, type Turn } from "./agent.ts";
 import { savePrefs, loadPrefs } from "./prefs.ts";
 import { THEMES, setTheme, themeName } from "./theme.ts";
 import { kodoHome, type KodoConfig } from "./config.ts";
@@ -11,8 +11,9 @@ import { newSession, saveSession, loadSession, storage, storageOffHint, type Ses
 import { activePolicy } from "./policy.ts";
 import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
-import { c, clearScreen, modeLabel, out } from "./ui.ts";
+import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
+import { runSetup } from "./setup.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit } from "./git.ts";
 
@@ -26,6 +27,8 @@ export interface CommandContext {
   runPrompt(text: string, typed?: boolean): Promise<void>;
   /** show kodo as busy (abortable with Ctrl+C) while a command works */
   busy(work: (signal: AbortSignal) => Promise<void>): Promise<void>;
+  /** put text into the input box */
+  editInput(text: string): void;
   skills: Skill[];
   /** send a skill's instructions together with what the user typed */
   runSkill(skill: Skill, arg: string): Promise<void>;
@@ -134,6 +137,32 @@ export const COMMANDS: Command[] = [
       return tr`Build-Modus: Dateien ändern und Befehle ausführen`;
     },
     run: (ctx) => setMode(ctx, "build"),
+  },
+  {
+    name: "go",
+    get description() {
+      return tr`den Plan umsetzen (wechselt in den Build-Modus)`;
+    },
+    run(ctx) {
+      if (ctx.agent.mode !== "plan" || !ctx.agent.messages.length) return void out(c.gray(tr`/go setzt einen Plan um: erst mit Tab in den Plan-Modus wechseln und planen lassen.\n`));
+      ctx.agent.mode = "build";
+      return ctx.runPrompt(tr`Setze den Plan jetzt um.`);
+    },
+  },
+  {
+    name: "rewind",
+    aliases: ["edit"],
+    get description() {
+      return tr`zu einer früheren Nachricht zurück und sie ändern (auch: Esc Esc)`;
+    },
+    run: runRewind,
+  },
+  {
+    name: "setup",
+    get description() {
+      return tr`Anbieter, API-Key und Modell einrichten`;
+    },
+    run: async (ctx) => void (await runSetup(ctx.agent, ctx.root, ctx.config)),
   },
   {
     name: "model",
@@ -283,14 +312,29 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "copy",
+    args: "[code]",
     get description() {
-      return tr`letzte Antwort in die Zwischenablage kopieren`;
+      return tr`letzte Antwort oder einen Code-Block daraus kopieren`;
     },
-    async run(ctx) {
-      const text = ctx.agent.lastAnswer();
+    complete: (ctx) => {
+      const blocks = codeBlocks(ctx.agent.lastAnswer()).map((b, i) => ({ value: `code ${i + 1}`, hint: `${b.lang ? `${b.lang}: ` : ""}${b.text.split("\n")[0]!.trim().slice(0, 50)}` }));
+      // first, so that Enter after "/copy code" does not pick block 1
+      return blocks.length ? [{ value: "code", hint: tr`der letzte Code-Block` }, ...blocks] : [];
+    },
+    async run(ctx, arg) {
+      let text = ctx.agent.lastAnswer();
       if (!text) return void out(c.gray(tr`Noch keine Antwort zum Kopieren.\n`));
+      const m = arg.match(/^code\s*(\d*)$/);
+      if (arg && !m) return void out(c.red("/copy · /copy code · /copy code 2\n"));
+      if (m) {
+        const blocks = codeBlocks(text);
+        // without a number the last one: usually the finished version
+        const b = blocks[m[1] ? Number(m[1]) - 1 : blocks.length - 1];
+        if (!b) return void out(c.gray(blocks.length ? tr`Die Antwort hat nur ${blocks.length} Code-Block/Blöcke.\n` : tr`Die letzte Antwort enthält keinen Code-Block.\n`));
+        text = b.text;
+      }
       const ok = await toClipboard(text);
-      out(ok ? c.green(tr`✓ Kopiert.\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
+      out(ok ? c.green(tr`✓ Kopiert (${text.split("\n").length} Zeilen).\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
     },
   },
   {
@@ -466,6 +510,40 @@ export async function loadCustomCommands(root: string, skills: Skill[] = []): Pr
   return [...found.values()];
 }
 
+/** Fenced code blocks of an answer. */
+export function codeBlocks(text: string): { lang: string; text: string }[] {
+  return [...text.matchAll(/^([ \t]*)(```+|~~~+)([^\n`]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm)].map((m) => ({
+    lang: m[3]!.trim().split(/\s/)[0] ?? "",
+    text: m[4]!.replace(/\n$/, "").split("\n").map((l) => (l.startsWith(m[1]!) ? l.slice(m[1]!.length) : l)).join("\n"),
+  }));
+}
+
+async function runRewind(ctx: CommandContext) {
+  const { agent } = ctx;
+  if (!agent.opts.ask) return;
+  const turns = [...agent.turns].reverse();
+  if (!turns.length) return void out(c.gray(tr`Noch keine Nachricht, zu der du zurück könntest.\n`));
+  const line = (t: Turn) => clean(t.text).replace(/\s+/g, " ").slice(0, 200) + (agent.changedSince(t) ? tr`  (danach Dateien geändert)` : "");
+  const pick = async (label: string, options: string[]) => {
+    const list = options.map((text, i) => ({ key: String(i + 1), text }));
+    const answer = await askUser(agent.opts.ask!, { label, options: list, other: tr`Esc bricht ab`, kind: "input" }).catch(() => "");
+    return Number(answer.trim()) - 1;
+  };
+  const turn = turns[await pick(tr`Zu welcher Nachricht zurück?`, turns.map(line))];
+  if (!turn) return void out(c.gray(tr`Nichts geändert.\n`));
+  let files = false;
+  if (agent.changedSince(turn)) {
+    const how = await pick(tr`Was zurücksetzen?`, [tr`Nur die Unterhaltung, Dateien bleiben`, tr`Unterhaltung und Dateiänderungen seitdem`]);
+    if (how !== 0 && how !== 1) return void out(c.gray(tr`Nichts geändert.\n`));
+    files = how === 1;
+  }
+  const { restored, conflicts } = await agent.rewind(turn, files);
+  if (turn.mark !== undefined) getSink().cut?.(turn.mark);
+  if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${restored.join(", ")}\n`));
+  if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${conflicts.join(", ")}\n`));
+  ctx.editInput(turn.text);
+}
+
 async function runSkills(ctx: CommandContext, arg: string) {
   const [what, value] = arg.split(/\s+/);
   if (what === "claude" && (value === "on" || value === "off")) {
@@ -618,6 +696,9 @@ ${c.bold(tr`Eingabe`)}
   ${c.cyan(tr`Strg+O`.padEnd(w))}Tool-Ausgaben und Datenfluss auf- und zuklappen
   ${c.cyan(tr`Strg+F`.padEnd(w))}im Verlauf suchen
   ${c.cyan(tr`Strg+P / N`.padEnd(w))}zur vorigen / nächsten eigenen Nachricht springen
+  ${c.cyan(tr`Strg+G`.padEnd(w))}Nachricht im eigenen Editor schreiben ($EDITOR)
+  ${c.cyan(tr`Strg+V`.padEnd(w))}Bild aus der Zwischenablage anhängen; Bilddateien lassen sich ins Fenster ziehen
+  ${c.cyan(tr`Esc Esc`.padEnd(w))}zu einer früheren Nachricht zurück und sie ändern
   ${c.cyan(tr`Strg+C`.padEnd(w))}laufende Antwort abbrechen (bei leerer Zeile: beenden)
 `);
 }

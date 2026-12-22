@@ -1,12 +1,15 @@
 import { setLanguage, tr } from "./i18n.ts";
 import readline from "node:readline/promises";
 import { clearLine, cursorTo } from "node:readline";
+import { existsSync } from "node:fs";
+import os from "node:os";
 import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import type { Provider } from "./providers/types.ts";
-import { loadConfig, keyVariables } from "./config.ts";
+import { loadConfig, keyVariables, type KodoConfig } from "./config.ts";
 import { DEFAULT_DENY } from "./permissions.ts";
-import { resolveProvider, policyWarnings } from "./providers/resolve.ts";
+import { MissingKeyError, resolveProvider, policyWarnings } from "./providers/resolve.ts";
+import { noProvider } from "./setup.ts";
 import { loadPolicy, setActivePolicy } from "./policy.ts";
 import { Agent, type Effort } from "./agent.ts";
 import { newSession, saveSession, loadSession, listSessions, storage, storageOffHint, type Session } from "./session.ts";
@@ -26,6 +29,7 @@ ${c.bold(tr`Aufruf`)}
   kodo                       interaktive Sitzung im aktuellen Ordner
   kodo run "<aufgabe>"       einmalig ausführen und beenden
   kodo -c                    letzte Sitzung in diesem Ordner fortsetzen
+  kodo setup                 Anbieter, API-Key und Modell einrichten
 
 ${c.bold(tr`Optionen`)}
   -p, --provider <name>      anthropic | openai | eigener Anbieter aus der Konfiguration
@@ -92,7 +96,24 @@ async function main() {
   if (policy && config.storeSessions && !policy.allowSessionStorage) warnings.push(tr`Sitzungsspeicherung ist durch die Admin-Richtlinie abgeschaltet.`);
   if (policy && config.storeHistory && !policy.allowHistory) warnings.push(tr`Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.`);
 
-  const { provider, model } = resolveProvider(values.provider, values.model, config);
+  const oneShot = positionals[0] === "run";
+  const wantsSetup = positionals[0] === "setup";
+  const fullscreen = process.stdin.isTTY && process.stdout.isTTY && !values.classic && process.env.KODO_UI !== "classic";
+  let setup = wantsSetup || (!policy && !isConfigured(config, values.provider ?? values.model));
+  let chosen: { provider: Provider; model: string } | null = null;
+  if (!setup) {
+    try {
+      chosen = resolveProvider(values.provider, values.model, config);
+    } catch (e) {
+      if (!(e instanceof MissingKeyError) || oneShot || !fullscreen) throw e;
+      setup = true;
+    }
+  }
+  if (setup && (oneShot || !fullscreen)) {
+    throw new Error(tr`Noch kein Modell eingerichtet. Starte in einem Terminal: kodo setup`);
+  }
+  const provider = chosen?.provider ?? noProvider();
+  const model = chosen?.model ?? "–";
   activeProvider = provider;
   let session: Session = newSession(root, model);
   if ((values.session || values.continue) && !storage.sessions) throw new Error(storageOffHint());
@@ -120,7 +141,8 @@ async function main() {
     process.on("SIGINT", () => ac.abort());
     if (!session.title) session.title = titleOf(prompt);
     showWarnings();
-    await agent.run((await expandMentions(root, prompt)).text, ac.signal);
+    const { text, images } = await expandMentions(root, prompt);
+    await agent.run(text, ac.signal, { images });
     await saveSession(session);
     const saved = storage.sessions ? tr` · Sitzung ${session.id}` : "";
     out(c.gray(`\n${[agent.costString(), agent.contextString()].filter(Boolean).join(" · ")}${saved}\n`));
@@ -133,7 +155,6 @@ async function main() {
   const app = new App(agent, root, config);
   const history = await loadHistory();
 
-  const fullscreen = process.stdin.isTTY && process.stdout.isTTY && !values.classic && process.env.KODO_UI !== "classic";
   if (fullscreen) {
     const tui = new Tui(app, history);
     const started = tui.start();
@@ -142,6 +163,7 @@ async function main() {
       out(c.gray(tr`Sitzung ${session.id} fortgesetzt: ${session.title}\n`));
       app.replay(session);
     }
+    if (setup) tui.begin("/setup");
     await started;
     await app.save();
     if (agent.session.messages.length && storage.sessions) {
@@ -152,6 +174,21 @@ async function main() {
 
   showWarnings();
   await classicRepl(app, history);
+}
+
+/** Is there any provider to use? Otherwise the setup assistant starts instead of guessing one. */
+function isConfigured(config: KodoConfig, flag: string | undefined): boolean {
+  const env = process.env;
+  return !!(
+    flag ||
+    config.model ||
+    Object.keys(config.provider ?? {}).length ||
+    env.ANTHROPIC_API_KEY ||
+    env.ANTHROPIC_AUTH_TOKEN ||
+    env.OPENAI_API_KEY ||
+    env.OPENAI_BASE_URL ||
+    existsSync(nodePath.join(os.homedir(), ".config", "anthropic", "credentials"))
+  );
 }
 
 /** The original line-by-line interface (kodo --classic, or when not in a terminal). */

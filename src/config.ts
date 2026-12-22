@@ -24,6 +24,8 @@ import nodePath from "node:path";
 export interface ProviderConfig {
   name?: string;
   npm?: string;
+  /** "anthropic" for Claude's own interface; everything else is OpenAI-compatible */
+  type?: string;
   baseURL?: string;
   apiKey?: string;
   options?: { baseURL?: string; apiKey?: string };
@@ -48,6 +50,7 @@ export interface KodoConfig {
 }
 
 export interface ResolvedCustomProvider {
+  anthropic: boolean;
   id: string;
   label: string;
   baseURL: string;
@@ -150,6 +153,7 @@ export function customProvider(cfg: KodoConfig, id: string): ResolvedCustomProvi
   const baseURL = p.options?.baseURL ?? p.baseURL;
   if (!baseURL) throw new Error(tr`Anbieter "${id}" in der Konfiguration hat keine baseURL.`);
   return {
+    anthropic: p.type === "anthropic",
     id,
     label: p.name ?? id,
     baseURL,

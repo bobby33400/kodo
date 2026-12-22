@@ -171,6 +171,21 @@ export class Transcript implements Sink {
     return rows[Math.min(hit.nth, rows.length - 1)] ?? 0;
   }
 
+  /** Remove everything from line `n` on. */
+  cut(n: number) {
+    this.lines.splice(n);
+    this.kinds.splice(n);
+    this.kind = "plain";
+    this.sgr = "";
+    this.push("");
+    this.onChange();
+  }
+
+  /** Line where the next output starts. */
+  get end() {
+    return this.lines.length - (this.currentEmpty ? 1 : 0);
+  }
+
   clear() {
     this.lines = [""];
     this.kinds = ["plain"];

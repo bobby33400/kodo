@@ -9,7 +9,7 @@ import { UnavailableError } from "./agent.ts";
 import { PolicyError } from "./policy.ts";
 import { runCommand, headTail } from "./exec.ts";
 import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
-import { FileIndex, expandMentions } from "./files.ts";
+import { FileIndex, expandMentions, loadImage } from "./files.ts";
 import { fmtBytes } from "./dataflow.ts";
 import { loadSkills, originText, skillText, type Skill } from "./skills.ts";
 import type { SuggestionResult } from "./menu.ts";
@@ -53,6 +53,7 @@ export class App {
       custom: [],
       runPrompt: (text, typed) => this.send(text, typed),
       skills: [],
+      editInput: (text) => this.onEditInput(text),
       runSkill: (skill, arg) => this.send(arg, true, skill),
       refreshCommands: () => this.refreshCommands(),
       busy: async (work) => {
@@ -99,11 +100,19 @@ export class App {
     this.onChange();
   }
 
+  /** pasted or dropped pictures: placeholder in the message -> file */
+  pictures = new Map<string, string>();
+  /** what the user typed for the message being sent */
+  private raw: string | null = null;
+  /** put text into the input box (after /rewind) */
+  onEditInput: (text: string) => void = (text) => out(`${text}\n`);
+
   /** Handle one line of user input: "/command", "!shell" or a message. */
   async handleInput(raw: string) {
     const input = raw.trim();
     if (!input) return;
     void appendHistory(input);
+    this.raw = input;
     if (input.startsWith("/")) return this.command(input);
     if (input.startsWith("!")) return this.shell(input.slice(1).trim());
     return this.send(input);
@@ -146,6 +155,9 @@ export class App {
     try {
       const expanded = await expandMentions(this.root, text, typed);
       let message = expanded.text;
+      const images = [...expanded.images];
+      for (const [token, file] of this.pictures) if (text.includes(token)) images.push(await loadImage(file));
+      if (images.length) out(c.gray(tr`🖼 ${images.map((i) => i.name).join(", ")}\n`));
       if (skill) {
         const instructions = await skillText(skill, text);
         message = `${instructions}\n\n${expanded.text || tr`Führe diesen Skill jetzt aus.`}`;
@@ -158,10 +170,11 @@ export class App {
         out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
       }
       if (!agent.session.title) agent.session.title = (skill ? `/${skill.name} ${text}` : text).trim().slice(0, 60).replace(/\s+/g, " ");
-      await agent.run(message, signal);
+      await agent.run(message, signal, { typed: this.raw ?? text, images });
     } catch (e) {
       out(errorText(e, agent.provider.describeError(e)));
     } finally {
+      this.raw = null;
       this.end();
       await saveSession(agent.session).catch(() => {});
       void this.ctx.refreshSessions();
