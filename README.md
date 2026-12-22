@@ -1,6 +1,6 @@
 # kodo
 
-Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** (Standard: Opus 5.5) oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus). Als fertiges Paket läuft kodo ab Node 20.
+Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus). Als fertiges Paket läuft kodo ab Node 20.
 
 ## Oberfläche
 
