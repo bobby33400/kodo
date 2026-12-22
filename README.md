@@ -221,6 +221,9 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 ### Dateien mit Zugangsdaten
 `.env`, private Schlüssel, `.npmrc`, `.git/`, `.ssh/` und Ähnliches gibt kodo nur nach ausdrücklicher Freigabe an das Modell, auch mit `--yolo`. Die Suche überspringt sie. Erkannt werden sie am Namen; ein Passwort in `config.ts` erkennt kodo nicht. Ein freigegebener Shell-Befehl wie `cat .env` kann sie ebenfalls lesen.
 
+### Fremde Ordner
+Bringt ein Ordner ein eigenes `.git` mit, zum Beispiel aus einer ZIP-Datei, können darin Programme eingetragen sein (Filter, Hooks). kodo startet sie nicht. Nur bei `/commit` laufen Hooks wie gewohnt; kodo nennt sie vorher und fragt. Mit eigenen Filtern des Ordners committet kodo gar nicht. Filter aus deinen eigenen Git-Einstellungen, etwa Git LFS, funktionieren weiter.
+
 ### Admin-Freigabeliste
 Ein Admin legt fest, welche **Anbieter, Endpunkte und Modelle** erlaubt sind – in einer Datei, die nur root ändern kann:
 

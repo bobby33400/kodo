@@ -23,7 +23,7 @@ import { HANG } from "./text.ts";
 import { runSetup } from "./setup.ts";
 import { toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
-import { commit, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
+import { commit, commitPrograms, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
 import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agent/subagent-files.ts";
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -679,6 +679,10 @@ async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) 
   if (p.outside) return void out(c.yellow(tr`${p.outside} vorgemerkte Datei(en) liegen außerhalb dieses Projektordners. Bitte im Hauptordner des Repositorys committen.\n`));
   if (p.skipped.length) out(c.yellow(tr`Nicht dabei (mögliche Zugangsdaten): ${p.skipped.join(", ")}\n`));
   if (!p.files.length) return void out(c.gray(tr`Nichts zu committen.\n`));
+  const programs = await commitPrograms(ctx.root);
+  if (programs.filters.length) {
+    return void out(c.yellow(tr`⚠ Dieser Ordner bringt eigene Git-Filter mit (${clean(programs.filters.join(", "))}). Das sind Programme, die kodo nicht ausführt. Wenn du dem Ordner vertraust, committe selbst mit git.\n`));
+  }
   let message = arg;
   if (!message) {
     const diff = await diffText(ctx.root, p);
@@ -691,6 +695,7 @@ async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) 
   out(`\n${c.bold(p.staged ? tr`Vorgemerkte Dateien` : tr`Alle Änderungen`)} (${p.files.length})\n${p.files.map((f) => `  ${clean(f)}`).join("\n")}\n`);
   if (p.stagedSecrets.length) out(c.yellow(tr`⚠ Darunter mögliche Zugangsdaten: ${p.stagedSecrets.join(", ")}\n`));
   out(`\n${c.bold(tr`Nachricht`)}\n${clean(message).split("\n").map((l) => `  ${l}`).join("\n")}\n`);
+  if (programs.hooks.length) out(c.yellow(tr`⚠ Beim Commit starten Programme dieses Projekts: ${clean(programs.hooks.join(", "))}\n`));
   if (!ctx.agent.opts.ask) return;
   let answer = "";
   while (!answer) {

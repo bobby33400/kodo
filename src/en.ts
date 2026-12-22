@@ -928,4 +928,7 @@ export const en: Record<string, string> = {
   "Kopiert": "Copied",
   "Maus": "Mouse",
   "Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile": "marking text copies it; double click: word, triple click: line",
+  "Dieser Ordner bringt eigene Git-Filter mit. kodo führt sie nicht aus und kann deshalb nicht committen.": "This folder brings its own Git filters. kodo does not run them and therefore cannot commit.",
+  "⚠ Dieser Ordner bringt eigene Git-Filter mit ({0}). Das sind Programme, die kodo nicht ausführt. Wenn du dem Ordner vertraust, committe selbst mit git.\n": "⚠ This folder brings its own Git filters ({0}). These are programs, and kodo does not run them. If you trust the folder, commit yourself with git.\n",
+  "⚠ Beim Commit starten Programme dieses Projekts: {0}\n": "⚠ The commit starts programs of this project: {0}\n",
 };
