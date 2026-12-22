@@ -61,7 +61,7 @@ Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste
 - **`!befehl`** führt einen Shell-Befehl direkt aus (z. B. `!npm test`); die Ausgabe geht mit der nächsten Nachricht an das Modell.
 - **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig, in Git-Projekten auch die von Shell-Befehlen (außer an Dateien, die `.gitignore` ausschließt). Hast du eine Datei danach selbst geändert, bleibt sie unangetastet; `/undo force` überschreibt sie. `/redo` holt die Änderungen zurück, solange danach nichts Neues geändert wurde.
 - **Formatierer:** Nach `/format on` formatiert kodo geänderte Dateien mit dem Werkzeug des Projekts, siehe „Befehlsregeln“.
-- **Sub-Agenten** suchen und prüfen parallel in einem eigenen Kontext, siehe unten.
+- **Sub-Agenten** suchen und prüfen parallel in einem eigenen Kontext (nach `/agents on`), siehe unten.
 - **Eingabeverlauf** mit ↑/↓, auch über Neustarts hinweg (`~/.kodo/history`).
 - **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`. Ist der Plan fertig, legt das Modell ihn zur Freigabe vor; nach dem Ja setzt es ihn um. Von Hand: `/go`.
 - **Projektregeln:** `AGENTS.md`, `CLAUDE.md` oder `KODO.md` im Projektordner werden automatisch in den System-Prompt geladen.
@@ -185,7 +185,7 @@ description: Release vorbereiten, wenn eine neue Version veröffentlicht werden 
 
 ## Sub-Agenten
 
-Ein Sub-Agent bekommt eine Teilaufgabe, arbeitet in einem eigenen Kontext und liefert nur einen Bericht zurück. Bis zu vier arbeiten gleichzeitig. kodo setzt sie bei Bedarf selbst ein, oder du sagst es: „Lass review meine Änderungen prüfen“.
+Ein Sub-Agent bekommt eine Teilaufgabe, arbeitet in einem eigenen Kontext und liefert nur einen Bericht zurück. Bis zu vier arbeiten gleichzeitig. **Standardmäßig sind sie aus**; `/agents on` schaltet sie dauerhaft ein. Danach setzt kodo sie bei Bedarf selbst ein, oder du sagst es: „Lass review meine Änderungen prüfen“.
 
 - **`explore`** durchsucht das Projekt und beantwortet eine Frage dazu.
 - **`review`** prüft offene Änderungen auf Fehler, Sicherheitslücken und fehlende Tests.
@@ -203,7 +203,7 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 - **Nur lesen:** Sub-Agenten können keine Dateien ändern, keine Befehle ausführen und keine Dateien mit Zugangsdaten lesen, auch nicht mit `--yolo`.
 - **Modell:** `model` ist freiwillig und gilt nur beim gerade genutzten Anbieter. Ist es nicht freigegeben, bricht der Agent ab; kodo nimmt kein anderes.
 - **Datenfluss:** Jede Anfrage wird wie alle anderen gegen die Freigabeliste geprüft. Was an den Anbieter geht, steht in der Zeile des Agenten und einzeln in `/datenfluss`.
-- **Kosten:** Jeder Agent verbraucht eigene Tokens. `/agents off` schaltet sie ab.
+- **Kosten:** Jeder Agent verbraucht eigene Tokens. `/agents off` schaltet sie wieder ab.
 
 ## Sicherheit, Freigabeliste und Datenschutz
 

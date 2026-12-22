@@ -18,6 +18,7 @@ import { stripAnsi } from "../src/text.ts";
 
 setLanguage("de");
 process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-home-"));
+savePrefs({ agents: true });
 const go = (name: string, task: string) => call("agent", { agent: name, title: `T ${task}`, task });
 const both = (...calls: any[]) => ({ content: calls.flatMap((c) => c.content), stopReason: "tool_use" });
 
@@ -162,6 +163,27 @@ test("own agents: files, own model at the same provider only, policy checked, of
   await a.run("z", never());
   assert.ok(!log.at(-1)!.args.tools.some((t: any) => t.name === "agent"));
   savePrefs({ agents: true });
+});
+
+test("off until the user turns them on", async () => {
+  const home = process.env.KODO_HOME;
+  process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-home-"));
+  const root = await project();
+  const { a, log } = team(root, [go("explore", "S"), say(), say()], { S: [say("ok")] });
+  const x = new App(a, root, {});
+  const offered = () => log.at(-1)!.args.tools.some((t: any) => t.name === "agent");
+  await x.handleInput("x"); // even if the model calls it anyway
+  assert.equal(offered(), false);
+  assert.match(lastResult(a), /gibt es nicht/);
+  assert.equal(log.filter((l) => l.who === "S").length, 0);
+  resetScreen();
+  await x.command("/agents");
+  assert.match(screen, /aus\. Einschalten mit \/agents on/);
+  await x.command("/agents on");
+  assert.match(screen, /explore {2}eingebaut/);
+  await x.handleInput("y");
+  assert.equal(offered(), true);
+  process.env.KODO_HOME = home;
 });
 
 test("plan mode may use them; each model is counted at its own price", async () => {

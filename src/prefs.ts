@@ -7,7 +7,7 @@ export interface Prefs {
   theme?: string;
   language?: string;
   notify?: boolean;
-  /** false: the model gets no sub-agents */
+  /** true: the model may use sub-agents (off by default, they cost extra tokens) */
   agents?: boolean;
   /** format changed files: true = with the project's formatter, false = never */
   format?: boolean;

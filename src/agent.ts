@@ -553,7 +553,7 @@ export class Agent {
     if (this.systemPrompt) return this.systemPrompt;
     this.ruleFiles = [];
     this.skills = await loadSkills(this.root);
-    this.agents = loadPrefs().agents === false ? [] : await loadAgents(this.root);
+    this.agents = loadPrefs().agents === true ? await loadAgents(this.root) : [];
     if (skillList(this.skills)) this.ruleFiles.push(tr`Skill-Liste`);
     let projectRules = "";
     for (const name of ["AGENTS.md", "CLAUDE.md", "KODO.md"]) {

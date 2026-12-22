@@ -606,9 +606,10 @@ async function runAgents(ctx: CommandContext, arg: string) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       out(c.red(tr`Den Agenten "${name}" gibt es schon.\n`));
     }
+    if (loadPrefs().agents !== true) out(c.gray(tr`Sub-Agenten: aus. Einschalten mit /agents on\n`));
     return ctx.agent.refreshInstructions();
   } else if (what) return void out(c.red("/agents · /agents new <name> · /agents on|off\n"));
-  if (loadPrefs().agents === false) return void out(c.gray(tr`Sub-Agenten: aus. Einschalten mit /agents on\n`));
+  if (loadPrefs().agents !== true) return void out(c.gray(tr`Sub-Agenten: aus. Einschalten mit /agents on\n`));
   // files may have changed since the last message
   ctx.agent.refreshInstructions();
   out("\n");
