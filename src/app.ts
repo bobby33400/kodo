@@ -1,0 +1,248 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import nodePath from "node:path";
+import { spawn } from "node:child_process";
+import { Agent, fmtTokens } from "./agent.ts";
+import type { KodoConfig } from "./config.ts";
+import { saveSession, listSessions, storage, type Session } from "./session.ts";
+import { UnavailableError } from "./agent.ts";
+import { PolicyError } from "./policy.ts";
+import { commandSuggestions, findCommand, type CommandContext } from "./commands.ts";
+import { FileIndex, expandMentions } from "./files.ts";
+import type { SuggestionResult } from "./menu.ts";
+import { MarkdownStream } from "./markdown.ts";
+import { c, out, section, hasActivityBar, toolLabel } from "./ui.ts";
+
+const KODO_HOME = process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo");
+const HISTORY_FILE = nodePath.join(KODO_HOME, "history");
+
+/**
+ * Everything an interactive session does, independent of how it is shown:
+ * sending messages, "/" commands, "!" shell commands, aborting, compacting.
+ * Both the classic line UI and the full-screen UI drive this.
+ */
+export class App {
+  agent: Agent;
+  root: string;
+  ctx: CommandContext;
+  files: FileIndex;
+  private current: AbortController | null = null;
+  /** called whenever busy state or status values change */
+  onChange: () => void = () => {};
+  /** called by /exit */
+  onExit: () => void = () => {};
+  /** print cost/context after each answer (the full-screen UI shows it in its status bar instead) */
+  printStatus = true;
+
+  constructor(agent: Agent, root: string, config: KodoConfig) {
+    this.agent = agent;
+    this.root = root;
+    this.files = new FileIndex(root);
+    void this.files.refresh();
+    const ctx: CommandContext = {
+      agent,
+      root,
+      config,
+      sessions: [],
+      refreshSessions: async () => {
+        ctx.sessions = await listSessions(root);
+      },
+      runPrompt: (text) => this.send(text),
+      compact: () => this.compact(),
+      exit: () => this.onExit(),
+    };
+    this.ctx = ctx;
+    void ctx.refreshSessions();
+  }
+
+  get busy() {
+    return this.current !== null;
+  }
+
+  /** Ctrl+C / Esc while working */
+  abort() {
+    this.current?.abort();
+  }
+
+  suggestions(line: string): SuggestionResult | null {
+    if (this.busy) return null;
+    return commandSuggestions(this.ctx, line) ?? this.files.suggest(line);
+  }
+
+  toggleMode() {
+    this.agent.mode = this.agent.mode === "plan" ? "build" : "plan";
+    this.onChange();
+  }
+
+  /** Handle one line of user input: "/command", "!shell" or a message. */
+  async handleInput(raw: string) {
+    const input = raw.trim();
+    if (!input) return;
+    void appendHistory(input);
+    if (input.startsWith("/")) return this.command(input);
+    if (input.startsWith("!")) return this.shell(input.slice(1).trim());
+    return this.send(input);
+  }
+
+  async command(input: string) {
+    const [name, ...rest] = input.slice(1).split(/\s+/);
+    const cmd = findCommand(name!);
+    if (!cmd) {
+      out(c.red(`Unbekannter Befehl /${name} – tippe / für das Menü oder /help.\n`));
+      return;
+    }
+    try {
+      await cmd.run(this.ctx, rest.join(" ").trim());
+    } catch (e) {
+      out(c.red(`✖ ${describeError(e)}\n`));
+    }
+    this.onChange();
+  }
+
+  private begin(): AbortSignal {
+    this.current = new AbortController();
+    this.onChange();
+    return this.current.signal;
+  }
+
+  private end() {
+    this.current = null;
+    this.onChange();
+  }
+
+  async send(text: string) {
+    const signal = this.begin();
+    const agent = this.agent;
+    try {
+      const expanded = await expandMentions(this.root, text);
+      if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
+      if (expanded.missing.length) out(c.yellow(`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
+      if (!agent.session.title) agent.session.title = text.slice(0, 60).replace(/\s+/g, " ");
+      await agent.run(expanded.text, signal);
+    } catch (e) {
+      out(errorText(e, agent.provider.describeError(e)));
+    } finally {
+      this.end();
+      await saveSession(agent.session).catch(() => {});
+      void this.ctx.refreshSessions();
+    }
+    out(this.printStatus ? c.gray(`\n${this.statusLine()}\n\n`) : "\n");
+  }
+
+  async shell(command: string) {
+    if (!command) return;
+    const signal = this.begin();
+    let output = "";
+    const code = await new Promise<number | null>((resolve) => {
+      const child = spawn("/bin/bash", ["-c", command], { cwd: this.root, stdio: ["ignore", "pipe", "pipe"], signal });
+      const onData = (d: Buffer) => {
+        output += d;
+        out(d.toString());
+      };
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      child.on("error", (e) => {
+        if (e.name !== "AbortError") out(c.red(`${e.message}\n`));
+        resolve(null);
+      });
+      child.on("close", resolve);
+    });
+    this.end();
+    const trimmed = output.length > 20_000 ? "…" + output.slice(-20_000) : output;
+    this.agent.addContext(
+      `[Der Benutzer hat im Projektordner \`${command}\` ausgeführt (exit ${code ?? "abgebrochen"}). Ausgabe:]\n\`\`\`\n${trimmed.trimEnd()}\n\`\`\``,
+    );
+    if (output && !output.endsWith("\n")) out("\n");
+    out(c.gray(`[exit ${code ?? "abgebrochen"}] · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
+  }
+
+  async compact() {
+    const signal = this.begin();
+    try {
+      out(c.gray("⟲ Fasse den bisherigen Verlauf zusammen …\n"));
+      const r = await this.agent.compact(signal);
+      if (!r) out(c.gray("Noch nichts zum Zusammenfassen.\n"));
+      else out(c.green(`✓ Verlauf zusammengefasst${r.before ? ` (${fmtTokens(r.before)} → ≈${fmtTokens(r.after)} Tokens)` : ""}\n`));
+    } catch (e) {
+      if (signal.aborted) out(c.yellow("⏹ abgebrochen\n"));
+      else out(errorText(e, this.agent.provider.describeError(e)));
+    } finally {
+      this.end();
+      await saveSession(this.agent.session).catch(() => {});
+    }
+  }
+
+  statusLine() {
+    return [this.agent.costString(), this.agent.contextString()].filter(Boolean).join(" · ");
+  }
+
+  async save() {
+    await saveSession(this.agent.session).catch(() => {});
+  }
+
+  /** Show the readable part of a resumed session (last messages). */
+  replay(session: Session, maxMessages = 30) {
+    const msgs = session.messages.slice(-maxMessages) as Array<{ role: string; content: unknown }>;
+    for (const m of msgs) {
+      const blocks: Array<Record<string, unknown>> =
+        typeof m.content === "string" ? [{ type: "text", text: m.content }] : ((m.content as Array<Record<string, unknown>>) ?? []);
+      if (m.role === "user") {
+        const text = blocks
+          .filter((b) => b.type === "text")
+          .map((b) => String(b.text))
+          .join("\n")
+          .replace(/\n\n<(file|directory) path=[\s\S]*$/, "")
+          .trim();
+        if (!text) continue;
+        if (hasActivityBar()) {
+          section("user");
+          out(`\n${text}\n\n`);
+          section("plain");
+        } else out(c.magenta("› ") + text.split("\n").join("\n  ") + "\n");
+      } else if (m.role === "assistant") {
+        for (const b of blocks) {
+          if (b.type === "tool_use") {
+            section("tool");
+            out(`${c.cyan("▸")} ${c.bold(c.cyan(toolLabel(String(b.name))))}\n`);
+          }
+          if (b.type === "text" && b.text) {
+            section("assistant");
+            out("\n");
+            const md = new MarkdownStream(out);
+            md.push(String(b.text));
+            md.flush();
+            out("\n\n");
+          }
+        }
+        section("plain");
+      }
+    }
+  }
+}
+
+/** Error output: unreachable model and policy blocks get their own clear wording. */
+export function errorText(e: unknown, providerText?: string | null): string {
+  if (e instanceof UnavailableError) return c.red(`\n✖ ${e.message}\n`) + c.gray(`  Grund: ${e.detail}\n`);
+  if (e instanceof PolicyError) return c.red(`\n⛔ ${e.message}\n`);
+  return c.red(`\n✖ ${providerText ?? describeError(e)}\n`);
+}
+
+export function describeError(e: unknown): string {
+  return (e as Error)?.message ?? String(e);
+}
+
+export async function loadHistory(): Promise<string[]> {
+  if (!storage.history) return [];
+  try {
+    const lines = (await fs.readFile(HISTORY_FILE, "utf8")).split("\n").filter(Boolean);
+    return lines.slice(-500).reverse(); // newest first
+  } catch {
+    return [];
+  }
+}
+
+async function appendHistory(line: string) {
+  if (!storage.history || line.includes("\n")) return;
+  await fs.mkdir(KODO_HOME, { recursive: true });
+  await fs.appendFile(HISTORY_FILE, line + "\n", "utf8");
+}

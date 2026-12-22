@@ -1,0 +1,245 @@
+# kodo
+
+Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** (Standard: Opus 5.5) oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus).
+
+## Oberfläche
+
+`kodo` startet eine **Vollbild-Oberfläche im Terminal** – angelehnt an opencode, aber mit eigenem Look:
+
+- **Startbildschirm** mit Logo im Farbverlauf, Modell, Projekt und den wichtigsten Tasten
+- **Verlauf in Blöcken:** deine Nachrichten hinterlegt mit Akzentbalken, Antworten eingerückt, Denken kursiv mit `┊`-Linie, Tool-Aufrufe kompakt (`▸ Edit  src/app.ts`, darunter `⎿ Ergebnis`), Diffs mit rotem/grünem Hintergrund
+- **Eingabefeld mit Rahmen** und Modus-Abzeichen: `BUILD` (bernstein), `PLAN` (violett), `FREIGABE` (koralle) bei Rückfragen
+- **Statusleiste** mit Spinner und aktueller Tätigkeit („denkt nach“, „Edit src/app.ts“ …) sowie Kontext-Balken und Kosten
+- **Seitenleiste** ab 120 Spalten: Sitzung, Modell, Modus, Kontext, Verbrauch und alle geänderten Dateien (`+` neu, `~` geändert)
+
+Farben: 256-Farben-Palette (läuft auch im macOS-Terminal). Bernstein = build, Violett = plan, Türkis = Tools.
+
+| Taste | Wirkung |
+|---|---|
+| Enter | senden (während kodo arbeitet: in die Warteschlange) |
+| Strg+J | neue Zeile im Eingabefeld; eingefügter Text mit Zeilenumbrüchen bleibt mehrzeilig |
+| `/` · `@` · `!` | Befehlsmenü · Dateivorschläge · Shell-Befehl |
+| Tab | bei leerer Eingabe: Plan/Build wechseln; im Menü: übernehmen |
+| ↑ ↓ | im Menü auswählen, sonst frühere Eingaben |
+| PgUp / PgDn, Mausrad, Shift+↑↓ | im Verlauf scrollen; Esc oder Ende springt zurück nach unten |
+| Esc | laufende Antwort abbrechen |
+| Strg+C | abbrechen; bei leerer Eingabe: beenden |
+| Strg+L | Bildschirm neu zeichnen |
+
+Rückfragen („Erlauben?“) beantwortest du direkt im Eingabefeld: `j`, `i`, `n` oder Feedback, dann Enter.
+
+Weil kodo das Mausrad abfängt, markiert man Text mit gedrückter **Option-Taste** (je nach Terminal auch **Fn**) – oder nutzt `/copy`. Ohne Mausrad-Abfangen: `KODO_MOUSE=0 kodo`. Die alte zeilenweise Ansicht gibt es mit `kodo --classic` (oder `KODO_UI=classic`).
+
+## Funktionen
+
+- **Streaming-Antworten** mit zusammengefasstem Denkprozess (grau, `✻`)
+- **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
+- **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
+- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`
+- **Berechtigungen:** vor jedem Schreib- oder Shell-Aufruf wird gefragt – `j` für ja, `i` für immer (gilt für die Sitzung), `n` für nein, oder Feedback eintippen, das dann ans Modell geht. Edits zeigen vorher einen kleinen Diff.
+- **Befehlsmenü:** Tippt man `/`, erscheint eine Liste aller Befehle mit Beschreibung. Sie filtert beim Tippen; ↑/↓ wählen, Tab vervollständigt, Enter übernimmt bzw. führt aus, Esc schließt. Auch Argumente haben Vorschläge (Modelle bei `/model`, Anbieter bei `/provider`, Sitzungen bei `/load` …).
+- **`@datei`** hängt eine Datei an die Nachricht an, mit Vorschlägen aus dem Projekt beim Tippen (`@` + Teil des Namens). `@ordner` hängt die Ordnerliste an.
+- **`!befehl`** führt einen Shell-Befehl direkt aus (z. B. `!npm test`); die Ausgabe geht mit der nächsten Nachricht an das Modell.
+- **`/undo`** macht die Dateiänderungen der letzten Antwort rückgängig (auch neu angelegte Dateien). Änderungen durch Shell-Befehle sind davon nicht erfasst.
+- **Eingabeverlauf** mit ↑/↓, auch über Neustarts hinweg (`~/.kodo/history`).
+- **Plan/Build-Modus** wie bei opencode: im Plan-Modus sind nur lesende Tools erlaubt. Umschalten mit **Tab** (bei leerer Zeile) oder `/plan` / `/build`.
+- **Projektregeln:** `AGENTS.md`, `CLAUDE.md` oder `KODO.md` im Projektordner werden automatisch in den System-Prompt geladen.
+- **Sitzungen** lassen sich speichern und fortsetzen (`kodo -c`, `/sessions`, `/load <id>`) – nur wenn in `~/.kodo/config.json` `"storeSessions": true` gesetzt ist (Standard: aus, siehe unten).
+- **Kostenanzeige** nach jeder Antwort (Tokens, Cache-Treffer, ≈ $)
+- **Strg+C** bricht die laufende Antwort ab; die Unterhaltung bleibt dabei gültig.
+- Pfade sind auf den Projektordner beschränkt.
+- **Effort** (`-e`, `/effort`) gilt für alle Anbieter. Bei Claude ist `high` Standard. Bei OpenAI und kompatiblen Servern (z. B. Firmen-KI) wird `reasoning_effort` nur geschickt, wenn du eine Stufe wählst – sonst gilt die Voreinstellung des Servers. Kennt ein Server eine Stufe nicht, geht kodo automatisch eine Stufe tiefer (`max` → `xhigh` → `high`); kennt er den Parameter gar nicht, lässt kodo ihn für den Rest der Sitzung weg und sagt Bescheid.
+- Nur bei Claude: Prompt-Caching, Denkprozess-Anzeige und serverseitiger Fallback bei Ablehnungen. Server, die Reasoning-Text streamen (DeepSeek, OpenRouter, Ollama), zeigen ihn grau an.
+- Sitzungen lassen sich zwischen Anbietern weiterführen (`kodo -c -p openai`).
+
+## Installation
+
+### Per Homebrew
+
+```bash
+brew install bobby33400/kodo/kodo
+```
+
+Das Release-Paket enthält den kompilierten Code samt Abhängigkeiten; bei der Installation wird nichts nachgeladen. Einzige Voraussetzung ist Node (installiert Homebrew automatisch mit).
+
+**Neue Version lokal bauen und installieren** (nach Änderungen am Code):
+
+```bash
+npm run release:local
+```
+
+Das baut kodo, packt es nach `../release/kodo-<version>.tgz` und installiert es über den lokalen Tap `bobby33400/kodo` neu. Die Formel-Vorlage liegt in `packaging/homebrew/kodo.rb`.
+
+### Für die Entwicklung
+
+```bash
+cd kodo
+npm install
+npm start       # startet direkt aus src/ (ohne Build)
+```
+
+Anbieter einrichten – einer reicht:
+
+```bash
+export OPENAI_API_KEY=sk-…            # OpenAI
+export ANTHROPIC_API_KEY=sk-ant-…     # Claude (alternativ: ant auth login)
+```
+
+kodo wählt den Anbieter automatisch: `-p/--provider` gewinnt; sonst entscheidet `-m` (`claude-…` → Anthropic, alles andere → OpenAI); sonst der gesetzte Key (bei beiden: Anthropic). Standardmodelle: `claude-opus-5-5` bzw. `gpt-5` (änderbar über `-m` oder `OPENAI_MODEL`).
+
+Lokale Modelle mit Ollama:
+
+```bash
+OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder
+```
+
+## Eigene Anbieter (z. B. Firmen-Server) – Konfigurationsdatei
+
+Für OpenAI-kompatible Server mit eigener Adresse (wie Firmen-KI) gibt es eine Konfigurationsdatei im **gleichen Format wie opencode** – einen bestehenden `provider`-Block kann man direkt übernehmen. kodo liest `~/.kodo/config.json` und danach `kodo.json` im Projektordner (das Projekt gewinnt).
+
+```json
+{
+  "model": "firma/modell-a",
+  "provider": {
+    "firma": {
+      "name": "Firmen-KI",
+      "options": {
+        "baseURL": "https://ki.example.com/v1",
+        "apiKey": "{env:FIRMA_API_KEY}"
+      },
+      "models": { "modell-a": {} }
+    }
+  }
+}
+```
+
+- **Nur freigegebene Modelle:** Sobald unter `provider` mindestens ein Anbieter steht, erlaubt kodo ausschließlich die dort unter `models` eingetragenen Modelle. Die eingebauten Claude- und OpenAI-Modelle erscheinen dann weder in `/model` noch in `/provider`, und `-m`/`-p` oder `/model` mit einem anderen Modell werden abgelehnt (mit Liste der erlaubten Modelle). Ein weiteres Modell freigeben = es unter `models` eintragen.
+- `"model"` hat die Form `anbieter/modell` und legt den Standard fest; ohne Angabe nimmt kodo das erste eingetragene Modell.
+- Die Größe des Kontextfensters gibst du wie bei opencode pro Modell an: `"models": { "modell-a": { "limit": { "context": 400000 } } }`. Ohne Angabe zeigt kodo nur die Token-Zahl an und komprimiert erst, wenn der Server „Kontext voll“ meldet.
+- `apiKey` kann der Key selbst sein oder `{env:VARIABLE}` – dann steht der Key nicht in der Datei, sondern in einer Umgebungsvariable (empfohlen).
+- Wechseln: `kodo -m firma/modell-a`, `kodo -p firma`, oder in der Sitzung `/provider firma`. `/provider` ohne Argument listet alle Anbieter.
+- Felder wie `$schema` oder `npm` aus opencode werden ignoriert.
+
+## Sicherheit, Freigabeliste und Datenschutz
+
+### Admin-Freigabeliste
+Ein Admin legt fest, welche **Anbieter, Endpunkte und Modelle** erlaubt sind – in einer Datei, die nur root ändern kann:
+
+| System | Pfad |
+|---|---|
+| macOS | `/Library/Application Support/kodo/policy.json` |
+| Linux | `/etc/kodo/policy.json` |
+
+Vorlage: [`packaging/policy.example.json`](packaging/policy.example.json). Einrichten (macOS):
+
+```bash
+sudo mkdir -p "/Library/Application Support/kodo"
+sudo cp packaging/policy.example.json "/Library/Application Support/kodo/policy.json"
+sudo chown -R root:wheel "/Library/Application Support/kodo"
+sudo chmod 755 "/Library/Application Support/kodo"
+sudo chmod 644 "/Library/Application Support/kodo/policy.json"
+```
+
+Was kodo dann durchsetzt:
+- Anbieter und Endpunkte kommen **nur** aus der Richtlinie. Adressen aus `~/.kodo/config.json`, aus einer `kodo.json` im Projekt oder aus Umgebungsvariablen (`OPENAI_BASE_URL` …) werden ignoriert (mit Hinweis). Aus der Nutzerkonfiguration wird nur der **API-Key** übernommen (oder aus der in `apiKeyEnv` genannten Variable).
+- **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu.
+- Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst – oder bei Fehlern in der Datei – **startet kodo nicht**. Nur `https` ist erlaubt (Ausnahme: localhost).
+- `/richtlinie` zeigt die aktive Liste. `KODO_POLICY_FILE=…` wirkt nur, wenn keine Systemrichtlinie existiert (zum Testen) – eine Admin-Richtlinie lässt sich damit nicht umgehen.
+
+**Grenze:** kodo läuft mit den Rechten des Nutzers. Die Freigabeliste verhindert, dass *kodo* andere Dienste anspricht – nicht, dass jemand den Code ändert oder ein anderes Programm nutzt. Wirklich durchsetzen lässt sich das nur zusätzlich auf Netzwerkebene (Firewall/Proxy, der nur die freigegebenen Endpunkte durchlässt).
+
+### Bei Ausfall klar abbrechen
+Kein automatischer Modellwechsel (auch kein Claude-Fallback). Ist das gewählte Modell nicht erreichbar (keine Verbindung, Modell unbekannt, Serverfehler), zeigt kodo:
+
+```
+✖ Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet.
+  Grund: …
+```
+
+### Datenflüsse sichtbar
+Vor jeder Anfrage zeigt kodo, **wohin** sie geht und **was neu mitgeht**:
+
+```
+↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Nachricht (96 B), Datei src/app.ts (2,1 KB)   gesamt 14,2 KB
+```
+
+Gelesene Dateiinhalte, Befehlsausgaben, Suchtreffer usw. erscheinen dort ebenfalls (z. B. „Dateiinhalt src/x.ts“, „Befehlsausgabe: npm test“). `/datenfluss` listet alle Anfragen der Sitzung im Detail. Das Protokoll liegt nur im Arbeitsspeicher.
+
+### Keine Prompts und kein Code auf der Platte
+Standardmäßig speichert kodo **keine Sitzungen und keinen Eingabeverlauf** und hat **keine Telemetrie**. Wer Sitzungen fortsetzen (`kodo -c`, `/sessions`) will, schaltet das in `~/.kodo/config.json` ein: `"storeSessions": true`, `"storeHistory": true`. Die Admin-Richtlinie kann das mit `"allowSessionStorage": false` / `"allowHistory": false` verbieten.
+
+Ob ein Anbieter Daten speichert oder fürs Training nutzt, regeln **seine** Bedingungen – das muss die Firma separat prüfen.
+
+Tests dazu: `npm run test:policy` (31 Prüfungen gegen einen lokalen Mock-Server).
+
+## Benutzung
+
+```bash
+kodo                                  # interaktiv im aktuellen Ordner
+kodo -d ~/code/mein-projekt           # anderer Projektordner
+kodo run "Füge Tests für utils.ts hinzu" --yolo   # einmalig, ohne Rückfragen
+kodo --plan                           # im Plan-Modus starten
+kodo -c                               # letzte Sitzung fortsetzen
+kodo -p openai -m gpt-5-mini          # OpenAI mit bestimmtem Modell
+kodo -m claude-sonnet-5-5 -e medium   # anderes Claude-Modell / andere Denktiefe
+```
+
+### Befehle in der Sitzung
+
+Tippe `/` für das Menü. Übersicht:
+
+| Befehl | Wirkung |
+|---|---|
+| `/help` | alle Befehle und Tastenkürzel |
+| `/new` | neue Sitzung |
+| `/sessions`, `/load <id>` | gespeicherte Sitzungen anzeigen / fortsetzen |
+| `/plan`, `/build` | Modus wechseln (oder Tab bei leerer Zeile) |
+| `/model <modell>` | Modell wechseln, auch `anbieter/modell`; mit Konfiguration nur die dort eingetragenen |
+| `/provider <name>` | Anbieter wechseln |
+| `/effort <stufe>` | Denktiefe (low, medium, high, xhigh, max) |
+| `/compact` | Verlauf zusammenfassen, um Kontext freizumachen |
+| `/undo` | Dateiänderungen der letzten Antwort zurücknehmen |
+| `/init` | AGENTS.md für das Projekt anlegen lassen |
+| `/copy` | letzte Antwort in die Zwischenablage |
+| `/export [datei]` | Unterhaltung als Markdown speichern |
+| `/yolo` | Rückfragen vor Änderungen an/aus |
+| `/datenfluss` | welche Daten an welchen Dienst gingen |
+| `/richtlinie` | Admin-Freigabeliste und Speicher-Einstellungen |
+| `/cost` | Tokens, Kosten und Kontext-Auslastung |
+| `/exit` | beenden |
+
+**Neuen Befehl hinzufügen:** in `src/commands.ts` einen Eintrag in `COMMANDS` anlegen (`name`, `description`, optional `args` und `complete` für Vorschläge, `run`). Er erscheint automatisch im Menü und in `/help`.
+
+Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (es gibt dort niemanden, der zustimmen könnte).
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `src/index.ts` | CLI-Optionen, Start der Oberfläche, `kodo run`, klassische Ansicht |
+| `src/tui.ts` | Vollbild-Oberfläche: Startbildschirm, Verlauf in Blöcken, Eingabefeld, Menü, Statusleiste, Seitenleiste |
+| `src/ui.ts` | Farbpalette, Logo und Ausgabe-Bausteine (Tool-Zeilen, Diffs) |
+| `src/app.ts` | Sitzungslogik für beide Oberflächen: senden, Befehle, `!`-Shell, Abbrechen |
+| `src/commands.ts` | alle `/`-Befehle mit Beschreibung und Vorschlägen |
+| `src/menu.ts` | das Auswahlmenü unter der Eingabezeile |
+| `src/files.ts` | `@`-Dateivorschläge und Anhängen von Dateien |
+| `src/markdown.ts` | Markdown-Darstellung für gestreamten Text |
+| `src/config.ts` | Konfigurationsdatei (opencode-Format) |
+| `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
+| `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |
+| `src/agent.ts` | Agent-Loop: Tool-Ausführung, Berechtigungen, Modi, Kosten |
+| `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl |
+| `src/tools.ts` | Tool-Definitionen (JSON-Schema + zod-Validierung) |
+| `src/session.ts` | Sitzungen speichern/laden |
+| `src/ui.ts` | Terminal-Ausgabe |
+| `test/mock-server.ts`, `test/mock-openai.ts` | Mocks der Claude- bzw. OpenAI-API für Offline-Tests (`mock-openai` kann auch Effort-Ablehnung und „Kontext voll“ simulieren) |
+| `test/markdown-demo.ts` | streamt Beispiel-Markdown durch den Renderer (`node test/markdown-demo.ts`) |
+
+**Neues Tool hinzufügen:** in `src/tools.ts` ein Objekt mit `tool({...})` anlegen (zod-Schema, API-`spec`, `run`, `describe`, `mutating`) und in `ALL_TOOLS` aufnehmen.
+
+## Offline-Test
+
+```bash
+node test/mock-server.ts &
+ANTHROPIC_BASE_URL=http://127.0.0.1:4011 ANTHROPIC_API_KEY=test kodo run --yolo "test"
+```

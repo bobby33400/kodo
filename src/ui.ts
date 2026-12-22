@@ -1,0 +1,172 @@
+import { fmtBytes, shortEndpoint, type FlowRecord } from "./dataflow.ts";
+
+const tty = process.stdout.isTTY && !process.env.NO_COLOR;
+const wrap = (open: string, close = "0") => (s: string) => (tty ? `\x1b[${open}m${s}\x1b[${close}m` : s);
+const fg = (n: number) => wrap(`38;5;${n}`, "39");
+const bgc = (n: number) => wrap(`48;5;${n}`, "49");
+
+/**
+ * kodo's palette (256 colors, so it also works in macOS Terminal):
+ * warm amber for "build", violet for "plan", teal for tools.
+ */
+export const theme = {
+  amber: 214,
+  coral: 209,
+  rose: 204,
+  violet: 141,
+  teal: 80,
+  green: 114,
+  red: 203,
+  text: 252,
+  muted: 245,
+  faint: 240,
+  panel: 235,
+  panelHi: 237,
+  diffAdd: 22,
+  diffDel: 52,
+};
+
+export const c = {
+  dim: wrap("2", "22"),
+  bold: wrap("1", "22"),
+  italic: wrap("3", "23"),
+  red: fg(theme.red),
+  green: fg(theme.green),
+  yellow: fg(theme.amber),
+  blue: fg(75),
+  magenta: fg(theme.coral),
+  cyan: fg(theme.teal),
+  gray: fg(theme.muted),
+  faint: fg(theme.faint),
+  violet: fg(theme.violet),
+  fg,
+  bg: bgc,
+};
+
+/** accent color of the current mode */
+export const accent = (mode: string) => (mode === "plan" ? theme.violet : theme.amber);
+
+// ------------------------------------------------------------------ sink
+
+export type Section = "plain" | "user" | "assistant" | "thinking" | "tool";
+
+/**
+ * Where output goes. Normally the terminal; the full-screen UI swaps in its
+ * transcript, which can also replace lines (Markdown renderer), style blocks
+ * by section and show what kodo is doing in its status bar.
+ */
+export interface Sink {
+  write(s: string): void;
+  /** remove the last n logical lines (the unfinished current line counts as one) and write text instead */
+  replaceTail?(n: number, text: string): void;
+  /** the following output belongs to this kind of block */
+  section?(kind: Section): void;
+  /** short description of the current activity ("denkt nach", "Edit src/a.ts" …) */
+  activity?(text: string): void;
+}
+
+let sink: Sink = { write: (s) => void process.stdout.write(s) };
+
+export function setSink(next: Sink) {
+  sink = next;
+}
+
+export function getSink(): Sink {
+  return sink;
+}
+
+export const out = (s: string) => sink.write(s);
+export const section = (kind: Section) => sink.section?.(kind);
+export const activity = (text: string) => sink.activity?.(text);
+/** true when a status bar shows activity (then progress lines are not printed) */
+export const hasActivityBar = () => !!sink.activity;
+
+// ------------------------------------------------------------------ building blocks
+
+/** "kodo" in block letters (3 rows) */
+export const LOGO = ["█ ▄▀ █▀▀█ █▀▀▄ █▀▀█", "█▀▄  █  █ █  █ █  █", "▀  ▀ ▀▀▀▀ ▀▀▀  ▀▀▀▀"];
+const LOGO_GRADIENT = [214, 214, 215, 209, 209, 210, 204, 204];
+
+/** Logo with a warm left-to-right gradient. */
+export function logoLines(): string[] {
+  return LOGO.map((row) => {
+    const chars = [...row];
+    return chars
+      .map((ch, i) => (ch === " " ? ch : c.fg(LOGO_GRADIENT[Math.floor((i / chars.length) * LOGO_GRADIENT.length)]!)(ch)))
+      .join("");
+  });
+}
+
+export function banner(model: string, root: string, mode: string) {
+  out(
+    logoLines().join("\n") +
+      "\n" +
+      `${c.gray("Modell")} ${model}  ${c.gray("Modus")} ${modeLabel(mode)}  ${c.gray("Projekt")} ${root}\n` +
+      `${c.faint("/ Befehle · @ Dateien · ! Shell · Strg+C bricht ab · Strg+D beendet")}\n\n`,
+  );
+}
+
+export function modeLabel(mode: string) {
+  return mode === "plan" ? c.violet("plan (nur lesen)") : c.yellow("build");
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  read_file: "Read",
+  write_file: "Write",
+  edit_file: "Edit",
+  bash: "Bash",
+  glob: "Glob",
+  grep: "Grep",
+  list_dir: "List",
+};
+
+export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
+
+export function toolLine(name: string, summary: string) {
+  const short = summary.length > 120 ? summary.slice(0, 117) + "…" : summary;
+  section("tool");
+  out(`\n${c.cyan("▸")} ${c.bold(c.cyan(toolLabel(name)))}  ${c.gray(short.replace(/\n/g, " ⏎ "))}\n`);
+}
+
+export function toolResultLine(result: string, isError: boolean) {
+  const lines = result.replace(/\n+$/, "").split("\n");
+  const preview = lines.slice(0, 4).map((l) => (l.length > 150 ? l.slice(0, 147) + "…" : l));
+  const body = preview
+    .map((l, i) => {
+      const gutter = i === 0 ? (isError ? c.red("  ✗ ") : c.faint("  ⎿ ")) : "    ";
+      return gutter + (isError ? c.red(l) : c.gray(l));
+    })
+    .join("\n");
+  const more = lines.length > 4 ? "\n" + c.faint(`    … ${lines.length - 4} weitere Zeilen`) : "";
+  out(body + more + "\n");
+}
+
+/** Compact diff for edits: removed lines on dark red, added lines on dark green. */
+export function diffPreview(oldStr: string, newStr: string) {
+  const width = Math.min(process.stdout.columns || 80, 100) - 8;
+  const fmt = (s: string, sign: string, bgColor: number, fgColor: number) =>
+    s
+      .split("\n")
+      .slice(0, 12)
+      .map((l) => {
+        const text = ` ${sign} ${l}`.slice(0, width);
+        return "    " + c.bg(bgColor)(c.fg(fgColor)(text + " ".repeat(Math.max(0, width - text.length))));
+      })
+      .join("\n");
+  out(fmt(oldStr, "-", theme.diffDel, 217) + "\n" + fmt(newStr, "+", theme.diffAdd, 157) + "\n");
+}
+
+/**
+ * One line per model request: where it goes and what is new in it.
+ * "↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Datei src/app.ts (2,1 KB), Nachricht (96 B)   gesamt 14,2 KB"
+ */
+export function flowLine(r: FlowRecord) {
+  const shown = r.items.slice(0, 3).map((i) => `${i.label} (${fmtBytes(i.bytes)})`);
+  if (r.items.length > 3) shown.push(`+${r.items.length - 3} weitere`);
+  const what = r.purpose === "Zusammenfassung" ? "Zusammenfassung · " : "";
+  section("plain");
+  out(
+    `\n${c.faint("↗")} ${c.gray(`${what}${r.target} · ${shortEndpoint(r.endpoint)} · ${r.model}`)}` +
+      `${c.faint("   neu: ")}${c.gray(shown.join(", ") || "–")}${c.faint(`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
+  );
+}
