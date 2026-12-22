@@ -96,6 +96,7 @@ export class Transcript implements Sink {
     this.sgr = "";
     const last = this.lastUsed();
     if (b.type === "tool" || b.type === "flow") {
+      this.running = null; // a call that never got a result, e.g. after an abort
       // consecutive tool calls stay together, everything else gets one empty line
       const together = b.type === "tool" && ["tool", "output"].includes(this.blockAt(last)?.type ?? "");
       const gap = last < 0 || together ? 0 : 1;
@@ -111,15 +112,30 @@ export class Transcript implements Sink {
     this.onChange();
   }
 
+  /** Block that shows the output of a running command. */
+  private running: Extract<Block, { type: "tool" | "output" }> | null = null;
+
   /** Result of the latest tool call: shown on its line, or below a preview printed in between. */
   result(r: ResultView) {
-    const last = this.lastUsed();
-    const b = this.blockAt(last);
+    this.live(r);
+    this.running = null;
+  }
+
+  /** Output so far; the next call replaces it. */
+  live(r: ResultView) {
+    if (this.running) {
+      this.running.result = r;
+      return this.update(this.running);
+    }
+    const b = this.blockAt(this.lastUsed());
     if (b?.type === "tool" && !b.result) {
+      this.running = b;
       b.result = r;
-      this.forget(last);
-      this.onChange();
-    } else this.block({ type: "output", result: r });
+      this.update(b);
+    } else {
+      this.running = { type: "output", result: r };
+      this.block(this.running);
+    }
   }
 
   update(b: Block) {

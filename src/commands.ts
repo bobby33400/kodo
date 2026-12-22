@@ -20,6 +20,7 @@ import type { Suggestion } from "./menu.ts";
 import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
 import { HANG } from "./text.ts";
+import { runDoctor } from "./doctor.ts";
 import { runSetup } from "./setup.ts";
 import { toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
@@ -198,6 +199,13 @@ export const COMMANDS: Command[] = [
       return tr`Anbieter, API-Key und Modell einrichten`;
     },
     run: async (ctx) => void (await runSetup(ctx.agent, ctx.root, ctx.config)),
+  },
+  {
+    name: "doctor",
+    get description() {
+      return tr`prüfen, ob alles funktioniert: Server, Key, Modell, Git`;
+    },
+    run: (ctx) => ctx.busy(async (signal) => void (await runDoctor(ctx.agent, ctx.config, ctx.root, signal))),
   },
   {
     name: "model",
@@ -519,7 +527,7 @@ export const COMMANDS: Command[] = [
       }
       out(`\n${c.bold(tr`Aktuelles Ziel`)}  ${ctx.agent.provider.label} · ${ctx.agent.provider.endpoint} · ${ctx.agent.opts.model}\n`);
       out(
-        tr`${c.bold(tr`Befehlsregeln`)}  ohne Rückfrage: ${clean(ctx.agent.opts.rules?.allow.join(", ") || tr`keine`)} · gesperrt: ${clean(ctx.agent.opts.rules?.deny.join(", ") || tr`keine`)}\n${c.bold(tr`Speicherung`)}    Sitzungen: ${storage.sessions ? c.yellow(tr`an`) : c.green(tr`aus`)} · Eingabeverlauf: ${storage.history ? c.yellow(tr`an`) : c.green(tr`aus`)} · Telemetrie: ${c.green(tr`keine`)}\n`,
+        tr`${c.bold(tr`Befehlsregeln`)}  ohne Rückfrage: ${clean([...new Set([...(ctx.agent.opts.rules?.allow ?? []), ...ctx.agent.approvals.rules])].join(", ") || tr`keine`)} · gesperrt: ${clean(ctx.agent.opts.rules?.deny.join(", ") || tr`keine`)}\n${c.bold(tr`Speicherung`)}    Sitzungen: ${storage.sessions ? c.yellow(tr`an`) : c.green(tr`aus`)} · Eingabeverlauf: ${storage.history ? c.yellow(tr`an`) : c.green(tr`aus`)} · Telemetrie: ${c.green(tr`keine`)}\n`,
       );
     },
   },
@@ -790,7 +798,7 @@ export function topics(): { name: string; about: string; commands: string[] }[] 
     { name: tr`unterhaltung`, about: tr`neu anfangen, zurückgehen, nachfragen`, commands: ["clear", "rewind", "btw", "copy", "export", "compact", "sessions", "load"] },
     { name: tr`arbeiten`, about: tr`planen, umsetzen, Freigaben`, commands: ["plan", "build", "go", "yolo", "init"] },
     { name: tr`änderungen`, about: tr`ansehen, zurücknehmen, prüfen, committen`, commands: ["diff", "undo", "redo", "check", "format", "commit"] },
-    { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup"] },
+    { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup", "doctor"] },
     { name: tr`erweitern`, about: tr`Skills, Sub-Agenten, eigene Befehle`, commands: ["skills", "agents"] },
     { name: tr`datenschutz`, about: tr`was wohin geht und was erlaubt ist`, commands: ["dataflow", "policy"] },
     { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "notify", "help", "help-all", "exit"] },

@@ -6,7 +6,7 @@ import { execText, runCommand, type ExecResult } from "../exec.ts";
 import { Checkpoint } from "../git.ts";
 import { childEnv, clean, isSensitiveFile, resolveInside } from "../safety.ts";
 import { ALL_TOOLS, applyChange, planChange, type PlannedChange, type ToolDef } from "../tools.ts";
-import { activity, c, out, section, toolLabel, toolLine, toolResultLine } from "../ui.ts";
+import { activity, c, liveOutput, out, section, toolLabel, toolLine, toolResultLine } from "../ui.ts";
 import { ALL_FILES } from "./approvals.ts";
 import { askQuestion, presentPlan, showTasks } from "./dialog.ts";
 import { AutoFormat } from "./formatting.ts";
@@ -17,6 +17,9 @@ import { SubAgents, invalidInput } from "./subagents.ts";
 const MAX_PARALLEL_AGENTS = 4;
 /** preview length before asking; "v" shows the rest */
 const PREVIEW_LINES = 200;
+/** tools that only read, so several can run at the same time */
+const READERS = ["read_file", "grep", "glob", "list_dir"];
+const MAX_PARALLEL_READS = 10;
 const COMMAND_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 /** length of a command or file name in the status bar */
@@ -36,11 +39,16 @@ export class ToolRunner {
     this.subAgents = new SubAgents(agent);
   }
 
-  /** Run calls in order. Sub-agents asked for together work at the same time. */
+  /** reads that were started ahead of their turn */
+  private started = new Map<ToolUse, Promise<string>>();
+
+  /** Run calls in order. Sub-agents asked for together work at the same time, and so do calls that only read. */
   async runAll(uses: ToolUse[], signal: AbortSignal): Promise<ToolResult[]> {
     const results: ToolResult[] = [];
+    this.started.clear();
     while (results.length < uses.length) {
       const rest = uses.slice(results.length);
+      if (!this.started.has(rest[0]!) && !signal.aborted) await this.startReads(rest, signal);
       const others = rest.findIndex((use) => use.name !== "agent");
       const agents = others < 0 ? rest.length : others;
       const group = rest.slice(0, Math.max(1, Math.min(agents, MAX_PARALLEL_AGENTS)));
@@ -48,6 +56,25 @@ export class ToolRunner {
       else results.push(...(await Promise.all(group.map((use) => this.run(use, signal)))));
     }
     return results;
+  }
+
+  /**
+   * Start the reads at the beginning of the list. They are still shown and
+   * answered one after the other. Stops at the first call that is not a plain
+   * read: a secret file needs a question first, a change must not be overtaken.
+   */
+  private async startReads(uses: ToolUse[], signal: AbortSignal) {
+    const { root } = this.agent;
+    for (const use of uses.slice(0, MAX_PARALLEL_READS)) {
+      const tool = READERS.includes(use.name) ? ALL_TOOLS.find((t) => t.name === use.name) : undefined;
+      const input = tool?.schema.safeParse(use.input).data;
+      if (!tool || !input) return;
+      const secret = await resolveInside(root, input.path ?? ".").then((path) => isSensitiveFile(root, path), () => true);
+      if (secret) return;
+      const result = tool.run(input, { root, signal });
+      result.catch(() => {}); // reported when its turn comes
+      this.started.set(use, result);
+    }
   }
 
   /** One call from start to finish. Never throws: whatever goes wrong becomes a result the model can react to. */
@@ -76,7 +103,7 @@ export class ToolRunner {
       if (tool.name === "present_plan") return toolResult(use, await presentPlan(this.agent, input.plan, signal));
 
       toolLine(tool.name, tool.describe(input));
-      const result = await this.perform(tool, input, signal);
+      const result = await this.perform(tool, input, signal, this.started.get(use));
       toolResultLine(result, false, tool.name);
       return toolResult(use, result);
     } catch (e) {
@@ -85,7 +112,7 @@ export class ToolRunner {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async perform(tool: ToolDef, input: any, signal: AbortSignal): Promise<string> {
+  private async perform(tool: ToolDef, input: any, signal: AbortSignal, started?: Promise<string>): Promise<string> {
     if (tool.mutating && this.agent.mode === "plan") {
       throw new Refused(tr`Im Plan-Modus nicht erlaubt (nur lesende Tools). Schlage die Änderung stattdessen vor.`);
     }
@@ -93,7 +120,7 @@ export class ToolRunner {
     if (tool.name === "bash") return this.bash(input.command, input.timeout_ms, signal);
     if (tool.name === "read_file" || tool.name === "grep") await this.guardSecrets(input.path ?? ".", signal);
     activity(`${toolLabel(tool.name)} ${tool.describe(input).split("\n")[0]!.slice(0, STATUS_CHARS)}`);
-    return tool.run(input, { root: this.agent.root, signal, skills: this.agent.instructions.skills });
+    return started ?? tool.run(input, { root: this.agent.root, signal, skills: this.agent.instructions.skills });
   }
 
   // ---------------------------------------------------------------- files
@@ -147,7 +174,7 @@ export class ToolRunner {
   private async exec(command: string, signal: AbortSignal, timeoutMs: number): Promise<ExecResult> {
     const { root, opts, changes } = this.agent;
     const checkpoint = await Checkpoint.create(root);
-    const result = await runCommand(command, { cwd: root, env: childEnv(opts.hiddenEnv, opts.passEnv), signal, timeoutMs });
+    const result = await runCommand(command, { cwd: root, env: childEnv(opts.hiddenEnv, opts.passEnv), signal, timeoutMs, onData: liveOutput() });
     const seen = await checkpoint?.finish();
     seen?.changes.forEach((change) => changes.record(change));
     if (seen && !seen.complete) out(c.yellow(tr`    ⚠ Nicht alle Änderungen dieses Befehls konnten für /undo gesichert werden.\n`));

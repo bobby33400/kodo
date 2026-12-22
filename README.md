@@ -49,7 +49,10 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
 - **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
-- **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `y` ja, `a` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
+- **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `y` ja, `a` immer (bei Dateien: alle Änderungen dieser Sitzung; bei Befehlen siehe „Immer erlauben“), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
+- **Immer erlauben:** Bei üblichen Prüf- und Build-Befehlen (`npm test`, `npm run build`, `pytest`, `git diff` …) gilt „Immer“ für den Befehl mit allen Angaben, z. B. `npm test *`. `d` merkt sich das dauerhaft in `~/.kodo/config.json`. Bei allen anderen Befehlen gilt „Immer“ nur für genau diesen Befehl.
+- **Ausgabe live:** Während ein Befehl läuft, siehst du seine letzten Zeilen.
+- **Selbstprüfung:** `/doctor` (oder `kodo doctor`) prüft Server, Key, Modell, Git und mehr und sagt, was zu tun ist.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
 - **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
 - **Eigene Befehle** als Markdown-Dateien, siehe unten.
@@ -153,6 +156,7 @@ In `~/.kodo/config.json`:
 ```
 
 - **`allow`** läuft ohne Rückfrage. `*` steht für beliebigen Text, `"npm test *"` passt auch auf `npm test`. Bei verketteten Befehlen muss jeder Teil erlaubt sein; Befehle mit Umleitung, `$(…)`, `&` u. Ä. werden immer nachgefragt.
+- `cd ordner && npm test` zählt wie `npm test`, solange der Ordner im Projekt liegt. Git-Optionen, mit denen Dateien geschrieben oder Programme gestartet werden (`--output`, `-c` …), werden trotz `allow` nachgefragt.
 - **`deny`** läuft nie, auch nicht mit `--yolo`. Standard ist `rm -rf *` in allen Schreibweisen; eine eigene Liste ersetzt den Standard. Admins können über `"denyCommands"` in der Richtlinie weitere sperren. Das schützt vor Versehen, ist aber keine Sandbox: Ein Skript kann mehr tun, als seine Befehlszeile zeigt.
 - **`checks`** laufen nach Dateiänderungen und brauchen wie jeder Befehl eine Freigabe. Auch eine `kodo.json` im Projekt darf sie vorschlagen – Regeln, Anbieter und `passEnv` dagegen nicht.
 - **`passEnv`**: Befehle des Modells sehen keine Umgebungsvariablen, die nach Schlüssel, Token oder Passwort aussehen. Hier stehen Ausnahmen.
@@ -278,6 +282,8 @@ Tests: `npm test` (alles) oder `npm run test:policy` (nur Freigabeliste und Date
 
 ```bash
 kodo setup                            # Anbieter, Key und Modell einrichten
+kodo doctor                           # prüfen, ob alles funktioniert
+kodo --version                        # installierte Version
 kodo                                  # interaktiv im aktuellen Ordner
 kodo -d ~/code/mein-projekt           # anderer Projektordner
 kodo run "Füge Tests für utils.ts hinzu" --yolo   # einmalig, ohne Rückfragen
@@ -303,6 +309,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/go` | den Plan umsetzen (wechselt in den Build-Modus) |
 | `/rewind` | zu einer früheren Nachricht zurück und sie ändern |
 | `/setup` | Anbieter, Key und Modell einrichten |
+| `/doctor` | prüfen, ob alles funktioniert, mit Lösungsvorschlägen |
 | `/model <modell>` | Modell wechseln, auch `anbieter/modell`; mit Konfiguration nur die dort eingetragenen |
 | `/provider <name>` | Anbieter wechseln |
 | `/effort <stufe>` | Denktiefe (low, medium, high, xhigh, max) |
@@ -347,6 +354,7 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/menu.ts` | das Auswahlmenü unter der Eingabezeile |
 | `src/files.ts` | `@`-Dateivorschläge, Anhängen von Dateien und Bildern |
 | `src/setup.ts` | Einrichtung: Server prüfen, Modelle holen, testen, speichern |
+| `src/doctor.ts`, `src/version.ts` | Selbstprüfung, Version und Update-Hinweis |
 | `src/external.ts` | eigener Editor, Bilder aus Zwischenablage und Drag & Drop |
 | `src/markdown.ts` | Markdown-Darstellung für gestreamten Text |
 | `src/config.ts` | Konfigurationsdatei (opencode-Format) |

@@ -84,10 +84,47 @@ export function judge(command: string, rules: PermissionRules): Verdict {
     const re = new RegExp(`(^|[\\s/])${ruleBody(rule)}($|\\s)`);
     if (parts.some((p) => re.test(p))) return { kind: "deny", rule };
   }
-  const plain = splitPlain(command);
-  if (plain && rules.allow.length) {
+  const plain = withoutCd(splitPlain(command));
+  if (plain?.length && rules.allow.length) {
     const allowed = rules.allow.map((r) => new RegExp(`^${ruleBody(r)}$`));
-    if (plain.every((p) => allowed.some((re) => re.test(p)))) return { kind: "allow" };
+    if (plain.every((p) => allowed.some((re) => re.test(p)) && !RISKY_GIT.test(p))) return { kind: "allow" };
   }
   return { kind: "ask" };
+}
+
+/** Options with which harmless Git commands write files, start programs or read elsewhere. */
+const RISKY_GIT = /^git\b.*\s(-c|-C|-O\S*|--output|--ext-diff|--textconv|--no-index|--exec-path|--git-dir|--work-tree)\b/;
+
+/** "cd folder && npm test" is judged like "npm test", as long as the folder lies below the current one. */
+const withoutCd = (parts: string[] | null) => parts?.filter((p) => !/^cd (?!-)[\w.@-]+(\/[\w.@-]+)*\/?$/.test(p) || /(^cd |\/)\.\.(\/|$)/.test(p)) ?? null;
+
+/** Commands of which every variant is about as harmful as the next one, so "always" can cover all of them. */
+const FAMILIES = [
+  /^(npm|pnpm|yarn|bun) (test|t|lint|(run|run-script) [\w:.-]+)$/,
+  /^((npx|bunx|pnpm exec|yarn) )?(tsc|eslint|vitest|jest|mocha)$/,
+  /^node --test$/,
+  /^(pytest|mypy|ruff (check|format)|python3? -m (pytest|unittest|mypy))$/,
+  /^go (test|build|vet)$/,
+  /^cargo (test|build|check|clippy|fmt)$/,
+  /^swift (test|build)$/,
+  /^(mvn|\.\/mvnw) (test|verify|compile|package)$/,
+  /^(gradle|\.\/gradlew) (test|build|check)$/,
+  /^dotnet (test|build)$/,
+  /^make [\w.-]+$/,
+  /^git (status|diff|log|show|blame)$/,
+  /^docker (ps|images|(compose )?logs|compose ps)$/,
+];
+/** Scripts with such names reach further than the project, so each one is asked for. */
+const FAR_REACHING = /deploy|publish|release|push|upload|clean|reset|drop|destroy|delete|remove|migrat|seed|prod/i;
+
+/** Rule that covers this command with any arguments, e.g. "npm test *". null = better ask each time. */
+export function suggestRule(command: string): string | null {
+  const parts = withoutCd(splitPlain(command));
+  if (parts?.length !== 1 || RISKY_GIT.test(parts[0]!)) return null;
+  const words = parts[0]!.split(" ");
+  for (let n = 1; n <= Math.min(4, words.length); n++) {
+    const start = words.slice(0, n).join(" ");
+    if (FAMILIES.some((f) => f.test(start))) return FAR_REACHING.test(start) ? null : `${start} *`;
+  }
+  return null;
 }

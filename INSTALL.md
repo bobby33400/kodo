@@ -45,6 +45,14 @@ open -e ~/.kodo/config.json
 
 Speichern und KODO neu starten, dann gelten die Änderungen.
 
+Prüfen, ob alles klappt:
+
+```bash
+kodo doctor
+```
+
+Bei Problemen steht darunter, was zu tun ist. Die Ausgabe enthält keinen Key, du kannst sie also an den Admin schicken.
+
 ### 3. Loslegen
 
 ```bash
@@ -58,7 +66,7 @@ Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt
 |---|---|
 | `/help` | Übersicht aller Befehle, `/help-all` mit Beschreibung |
 | Tab | Plan-Modus: KODO liest nur und ändert nichts |
-| `y`, `a`, `n` + Enter | Rückfrage beantworten: ja, immer, nein. Auch mit ↑ ↓ wählbar |
+| `y`, `a`, `n` + Enter | Rückfrage beantworten: ja, immer, nein. Auch mit ↑ ↓ wählbar. Bei Befehlen wie `npm test` gibt es auch `d`: dauerhaft merken |
 | Esc | bricht die laufende Antwort ab |
 | `@datei` | hängt eine Datei an deine Nachricht an |
 | Text mit der Maus markieren | kopiert ihn sofort, unten erscheint „✓ Kopiert“ |
@@ -78,7 +86,7 @@ Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt
 Aktualisieren: die neue Datei genauso installieren wie beim ersten Mal und KODO neu starten. Einstellungen und Key bleiben erhalten. Welche Version du hast, zeigt:
 
 ```bash
-npm ls -g kodo
+kodo --version
 ```
 
 Entfernen:
@@ -129,7 +137,9 @@ Inhalt, mit euren Werten:
   "defaultModel": "firma/modell-a",
   "allowSessionStorage": false,
   "allowHistory": false,
-  "denyCommands": ["git push *"]
+  "denyCommands": ["git push *"],
+  "latestVersion": "0.9.0",
+  "updateInfo": "Neues Paket im Teamordner."
 }
 ```
 
@@ -137,6 +147,8 @@ Inhalt, mit euren Werten:
 - **`limit.context`**: Größe des Kontextfensters in Tokens. Ohne Angabe fasst KODO lange Unterhaltungen erst zusammen, wenn der Server „voll“ meldet.
 - **`allowSessionStorage`, `allowHistory`**: Dürfen Nutzer Unterhaltungen und Eingaben auf ihrem Rechner speichern?
 - **`denyCommands`**: Befehle, die KODO nie ausführt, auch nicht mit `/yolo`.
+
+- **`latestVersion`, `updateInfo`** (freiwillig): Wer eine ältere Version hat, sieht beim Start einen Hinweis mit diesem Text. KODO fragt dafür keinen Server.
 
 Die Datei muss root gehören und darf für andere nicht beschreibbar sein, sonst startet KODO nicht. Auf macOS, im Ordner mit deiner `policy.json`:
 
@@ -164,7 +176,8 @@ KODO selbst sendet keine Telemetrie und spricht nur mit dem eingerichteten KI-Se
 
 Mit einem Test-Projekt in Git und dem echten Server:
 
-- [ ] `kodo setup` nimmt den Key an, und eine einfache Frage wird beantwortet
+- [ ] `kodo setup` nimmt den Key an, und `kodo doctor` meldet kein Problem
+- [ ] Eine einfache Frage wird beantwortet
 - [ ] „Lies die README und fasse sie zusammen“: KODO liest die Datei wirklich
 - [ ] „Lege eine Datei test.txt mit dem Text Hallo an“: Rückfrage erscheint, Datei entsteht, `/undo` entfernt sie
 - [ ] „Führe git status aus“: Rückfrage erscheint, Ausgabe stimmt
@@ -175,6 +188,8 @@ Mit einem Test-Projekt in Git und dem echten Server:
 Danach mit zwei, drei Kollegen beginnen und erst dann breiter verteilen.
 
 ## Wenn etwas nicht klappt
+
+Als Erstes immer `kodo doctor` ausführen.
 
 | Meldung oder Problem | Lösung |
 |---|---|

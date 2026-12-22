@@ -244,12 +244,27 @@ export async function* walk(dir: string): AsyncGenerator<string> {
 export async function* projectFiles(dir: string): AsyncGenerator<string> {
   const listed = await gitFiles(dir);
   if (!listed) return yield* walk(dir);
-  for (const rel of listed) {
-    if (rel.split("/").includes("node_modules")) continue;
-    const full = nodePath.join(dir, rel);
+  const paths = listed.filter((rel) => !rel.split("/").includes("node_modules")).map((rel) => nodePath.join(dir, rel));
+  for await (const group of inGroups(paths)) {
     // deleted files are still listed, links could lead out of the project
-    if (await fs.lstat(full).then((st) => st.isFile(), () => false)) yield full;
+    const isFile = await Promise.all(group.map((path) => fs.lstat(path).then((st) => st.isFile(), () => false)));
+    yield* group.filter((_, i) => isFile[i]);
   }
+}
+
+/** Files handled at the same time: waiting for the disk one by one is what makes a search slow. */
+const GROUP_SIZE = 64;
+
+async function* inGroups(files: Iterable<string> | AsyncIterable<string>, wanted: (file: string) => boolean = () => true): AsyncGenerator<string[]> {
+  let group: string[] = [];
+  for await (const file of files) {
+    if (!wanted(file)) continue;
+    group.push(file);
+    if (group.length < GROUP_SIZE) continue;
+    yield group;
+    group = [];
+  }
+  if (group.length) yield group;
 }
 
 // a file pattern such as "src/*.ts" as a regular expression; "**" also matches folders
@@ -333,30 +348,27 @@ const grep = tool({
     const base = await resolveInside(ctx.root, i.path ?? ".");
     const stat = await fs.stat(base);
     const files: AsyncIterable<string> | string[] = stat.isFile() ? [base] : projectFiles(base);
+    /** text of a file, "secret", or null for binary and unreadable ones */
+    const load = async (file: string) => {
+      if (!stat.isFile() && (await isSensitiveFile(ctx.root, file))) return { file, secret: true };
+      const buf = await fs.readFile(file).catch(() => null);
+      return { file, text: buf && !buf.subarray(0, 8000).includes(0) ? buf.toString("utf8") : null };
+    };
+    const wanted = (file: string) => !filter || filter.test(relPath(ctx.root, file));
     const hits: string[] = [];
     let secret = 0;
-    outer: for await (const f of files) {
-      const rel = nodePath.relative(ctx.root, f);
-      if (filter && !filter.test(rel.split(nodePath.sep).join("/"))) continue;
-      if (!stat.isFile() && (await isSensitiveFile(ctx.root, f))) {
-        secret++;
-        continue;
-      }
-      let text: string;
-      try {
-        const buf = await fs.readFile(f);
-        if (buf.subarray(0, 8000).includes(0)) continue; // binary
-        text = buf.toString("utf8");
-      } catch {
-        continue;
-      }
-      const lines = text.split("\n");
-      for (let n = 0; n < lines.length; n++) {
-        if (re.test(lines[n]!)) {
-          hits.push(`${rel}:${n + 1}: ${lines[n]!.slice(0, 300)}`);
+    outer: for await (const group of inGroups(files, wanted)) {
+      for (const { file, text, secret: hidden } of await Promise.all(group.map(load))) {
+        if (hidden) secret++;
+        if (!text) continue;
+        const lines = text.split("\n");
+        for (let n = 0; n < lines.length; n++) {
+          if (!re.test(lines[n]!)) continue;
+          hits.push(`${nodePath.relative(ctx.root, file)}:${n + 1}: ${lines[n]!.slice(0, 300)}`);
           if (hits.length >= 300) break outer;
         }
       }
+      if (ctx.signal.aborted) break;
     }
     const note = secret ? tr`\n[${secret} geschützte Datei(en) mit möglichen Geheimnissen nicht durchsucht]` : "";
     return (hits.length ? truncate(hits.join("\n")) : tr`Keine Treffer`) + note;

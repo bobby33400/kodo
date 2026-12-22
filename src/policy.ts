@@ -23,7 +23,9 @@
  *   "defaultModel": "firma/modell-a",
  *   "allowSessionStorage": false,
  *   "allowHistory": false,
- *   "denyCommands": ["git push *"]
+ *   "denyCommands": ["git push *"],
+ *   "latestVersion": "0.9.0",               // optional: older versions show a note …
+ *   "updateInfo": "Paket im Teamordner"     // … with this text
  * }
  */
 import { tr } from "./i18n.ts";
@@ -57,6 +59,9 @@ export interface Policy {
   allowHistory: boolean;
   /** shell commands kodo never runs, whatever the user configures */
   denyCommands: string[];
+  /** version users should have; older ones show a note with `updateInfo` */
+  latestVersion?: string;
+  updateInfo?: string;
 }
 
 let active: Policy | null = null;
@@ -152,6 +157,8 @@ function parsePolicy(file: string, system: boolean): Policy {
     };
   });
 
+  /** optional text: "" when missing, null when it is something else */
+  const text = (v: unknown) => (v === undefined ? "" : typeof v === "string" ? v : null);
   const defaultModel = typeof raw.defaultModel === "string" ? raw.defaultModel : undefined;
   const policy: Policy = {
     source: file,
@@ -160,6 +167,8 @@ function parsePolicy(file: string, system: boolean): Policy {
     defaultModel,
     allowSessionStorage: raw.allowSessionStorage === true,
     allowHistory: raw.allowHistory === true,
+    latestVersion: text(raw.latestVersion) ?? fail(tr`"latestVersion" muss ein Text sein, z. B. "0.9.0"`),
+    updateInfo: text(raw.updateInfo) ?? fail(tr`"updateInfo" muss ein Text sein`),
     denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail(tr`"denyCommands" muss eine Liste von Texten sein`),
   };
   if (defaultModel && !isModelAllowed(policy, defaultModel.split("/")[0]!, defaultModel.split("/").slice(1).join("/"))) {

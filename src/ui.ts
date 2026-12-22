@@ -78,6 +78,8 @@ export interface Sink {
   update?(b: Block): void;
   /** result of the latest tool call */
   result?(r: ResultView): void;
+  /** what a running command has printed so far; result() replaces it */
+  live?(r: ResultView): void;
   /** remove everything from this line on */
   cut?(line: number): void;
   /** remove everything shown so far */
@@ -169,6 +171,23 @@ export function toolResultLine(result: string, isError: boolean, tool = "") {
 }
 
 const flowItems = (r: FlowRecord) => r.items.map((i) => ({ label: clean(i.label), short: clean(i.short ?? i.label), size: fmtBytes(i.bytes) }));
+
+/** Lines of a running command that are visible at once. */
+const LIVE_LINES = 5;
+/** Enough of the output for those lines, also when they are long. */
+const LIVE_CHARS = 8000;
+
+/** Shows the end of a command's output while it runs. Call the result with every new piece. */
+export function liveOutput(): (piece: string) => void {
+  let text = "";
+  return (piece) => {
+    if (!sink.live) return;
+    text = (text + piece).slice(-LIVE_CHARS);
+    // progress bars write over their own line: only the latest version counts
+    const lines = clean(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r+\n/g, "\n").replace(/[^\n]*\r(?=[^\n])/g, "")).replace(/\n+$/, "").split("\n");
+    if (lines.some(Boolean)) sink.live({ error: false, summary: "", lines: lines.slice(-LIVE_LINES), peek: LIVE_LINES, from: "end" });
+  };
+}
 
 /**
  * Sub-agents can work side by side, so each keeps its own place in the

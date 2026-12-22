@@ -26,6 +26,8 @@ import { expandMentions } from "./files.ts";
 import { banner, c, modeLabel, out, setSink, terminalSink } from "./ui.ts";
 import { loadPrefs } from "./prefs.ts";
 import { setTheme } from "./theme.ts";
+import { runDoctor } from "./doctor.ts";
+import { VERSION, updateNote } from "./version.ts";
 
 const help = () => tr`
 ${c.bold("kodo")} – Terminal-Coding-Agent
@@ -35,6 +37,7 @@ ${c.bold(tr`Aufruf`)}
   kodo run "<aufgabe>"       einmalig ausführen und beenden
   kodo -c                    letzte Sitzung in diesem Ordner fortsetzen
   kodo setup                 Anbieter, API-Key und Modell einrichten
+  kodo doctor                prüfen, ob alles funktioniert
 
 ${c.bold(tr`Optionen`)}
   -p, --provider <name>      anthropic | openai | eigener Anbieter aus der Konfiguration
@@ -47,6 +50,7 @@ ${c.bold(tr`Optionen`)}
       --plan                 im Plan-Modus starten (nur lesen)
       --yolo                 ohne Rückfragen arbeiten (gesperrte Befehle bleiben gesperrt)
       --classic              zeilenweise Ansicht statt Vollbild (auch: KODO_UI=classic)
+  -v, --version              Version anzeigen
   -h, --help
 
 ${c.bold(tr`In der Sitzung`)}
@@ -84,9 +88,11 @@ async function main() {
       yolo: { type: "boolean" },
       classic: { type: "boolean" },
       help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
     },
   });
   if (values.help) return void out(help());
+  if (values.version) return void console.log(VERSION);
   if (values.effort && !EFFORTS.includes(values.effort as Effort)) throw new Error(tr`Unbekannte effort-Stufe: ${values.effort}`);
   const effort = (values.effort ?? "high") as Effort;
   const effortExplicit = !!values.effort;
@@ -101,6 +107,22 @@ async function main() {
   const warnings = [...(config.warnings ?? []), ...policyWarnings(config)];
   if (policy && config.storeSessions && !policy.allowSessionStorage) warnings.push(tr`Sitzungsspeicherung ist durch die Admin-Richtlinie abgeschaltet.`);
   if (policy && config.storeHistory && !policy.allowHistory) warnings.push(tr`Eingabeverlauf ist durch die Admin-Richtlinie abgeschaltet.`);
+
+  const note = updateNote(policy);
+  if (note) warnings.push(note);
+
+  if (positionals[0] === "doctor") {
+    let agent: Agent | null = null;
+    let problem: string | undefined;
+    try {
+      const { provider, model } = resolveProvider(values.provider, values.model, config);
+      if (policy || isConfigured(config, values.provider ?? values.model)) agent = new Agent(newSession(root, model), { provider, model, effort, effortExplicit, autoApprove: false });
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+    process.exitCode = (await runDoctor(agent, config, root, new AbortController().signal, problem)) ? 0 : 1;
+    return;
+  }
 
   const oneShot = positionals[0] === "run";
   const wantsSetup = positionals[0] === "setup";

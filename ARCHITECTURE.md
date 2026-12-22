@@ -41,7 +41,7 @@ Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
 | Area | Files |
 |---|---|
 | Start, options | `index.ts` |
-| Session | `app.ts`, `session.ts` (storing), `commands.ts` (all `/` commands), `setup.ts` |
+| Session | `app.ts`, `session.ts` (storing), `commands.ts` (all `/` commands), `setup.ts`, `doctor.ts`, `version.ts` |
 | Agent | `agent.ts` (conversation, loop), `agent/*` (see the list at the top of `agent.ts`) |
 | Tools | `tools.ts` (definitions), `exec.ts` (commands), `git.ts`, `diff.ts`, `format.ts`, `skills.ts` |
 | Models | `providers/*`; `resolve.ts` decides which one |
@@ -69,7 +69,7 @@ Please keep these in mind for every change. Most of them are covered by tests.
 1. **Only `agent/requests.ts` talks to a model** during a session. It checks the policy and logs the data flow. The setup assistant is the one exception: it tests the server that was entered, with a fixed text and none of the user's data.
 2. **No redirects and no fallback.** HTTP goes through `directFetch`/`guardedFetch` in `policy.ts`. If a model is unreachable, KODO stops; it never switches to another one.
 3. **Enter alone approves nothing.** An empty answer is asked again.
-4. **`deny` rules and secret files hold even with `--yolo`.**
+4. **`deny` rules and secret files hold even with `--yolo`.** Rules that "always" suggests come from `FAMILIES` in `permissions.ts`; only add commands there whose every variant is harmless.
 5. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
 6. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions or formatters.
 7. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
@@ -104,6 +104,7 @@ None of them contacts a real model. `test/helpers.ts` has a provider that plays 
 | `safety.test.ts`, `git-safety.test.ts`, `policy-test.sh` | the security rules above |
 | `features.test.ts`, `interaction.test.ts`, `small.test.ts` | commands and the agent's behavior |
 | `agents.test.ts`, `skills.test.ts` | sub-agents, skills |
+| `comfort.test.ts` | "always" rules, live output, parallel reading, `/doctor` |
 | `keys.test.ts`, `select.test.ts`, `screen.test.ts` | full screen: keys, mouse, every window size |
 | `ui.test.ts` | wrapping, tables, translations, help |
 

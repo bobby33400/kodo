@@ -1,6 +1,7 @@
 /** Asking the user before something happens: file changes, commands, secret files. */
 import { tr } from "../i18n.ts";
-import { DEFAULT_DENY, judge } from "../permissions.ts";
+import { allowForever } from "../config.ts";
+import { DEFAULT_DENY, judge, suggestRule } from "../permissions.ts";
 import { clean } from "../safety.ts";
 import { c, out } from "../ui.ts";
 import type { AgentOptions, AskInfo } from "./types.ts";
@@ -10,6 +11,8 @@ export const YES = "y";
 export const ALWAYS = "a";
 export const isYes = (a: string) => [YES, "j", "ja", "yes"].includes(a);
 export const isAlways = (a: string) => [ALWAYS, "i", "immer", "always"].includes(a);
+/** Offered for commands with a rule: also after a restart. */
+const FOREVER = "d";
 export const isNo = (a: string) => ["n", "nein", "no"].includes(a);
 
 /** Remembered under this key: all file changes. */
@@ -32,6 +35,8 @@ export interface ApprovalRequest {
   label: string;
   /** without it "always" is not offered */
   remember?: Remember;
+  /** for commands: "always" covers everything this rule matches, e.g. "npm test *" */
+  rule?: string | null;
   /** print what is about to happen; returns true if something was cut */
   preview: (all: boolean) => boolean | void;
   /** ask even with --yolo or a remembered answer */
@@ -45,6 +50,8 @@ export type Verdict = true | string;
 export class Approvals {
   /** what the user has allowed for the rest of the session */
   private remembered = new Set<string>();
+  /** kinds of commands allowed for the rest of the session */
+  rules: string[] = [];
   private opts: AgentOptions;
 
   constructor(opts: AgentOptions) {
@@ -57,15 +64,19 @@ export class Approvals {
 
   forget() {
     this.remembered.clear();
+    this.rules = [];
   }
 
   /** Commands: deny rules first (also with --yolo), then allow rules, then the user. */
-  async command(command: string, label: string, signal: AbortSignal, remember: Remember = { key: `cmd:${command}`, text: tr`genau dieser Befehl` }): Promise<Verdict> {
-    const verdict = judge(command, this.opts.rules ?? { allow: [], deny: DEFAULT_DENY });
+  async command(command: string, label: string, signal: AbortSignal, remember?: Remember): Promise<Verdict> {
+    const { allow, deny } = this.opts.rules ?? { allow: [], deny: DEFAULT_DENY };
+    const verdict = judge(command, { allow: [...allow, ...this.rules], deny });
     if (verdict.kind === "deny") return tr`Durch eine Regel gesperrt ("${verdict.rule}"). Der Befehl wurde nicht ausgeführt.`;
     if (verdict.kind === "allow") return true;
     const preview = () => out(clean(command).split("\n").map((l) => `    ${c.faint("$")} ${l}`).join("\n") + "\n");
-    return this.request({ label, remember, preview, signal });
+    // a caller with its own idea of "always" (formatters) gets no rule on top
+    const rule = remember ? null : suggestRule(command);
+    return this.request({ label, remember: remember ?? { key: `cmd:${command}`, text: tr`genau dieser Befehl` }, rule, preview, signal });
   }
 
   async request(q: ApprovalRequest): Promise<Verdict> {
@@ -84,7 +95,14 @@ export class Approvals {
   private async ask(q: ApprovalRequest, cut: boolean): Promise<Verdict> {
     const options = [
       { key: YES, text: tr`Ja` },
-      ...(q.remember ? [{ key: ALWAYS, text: tr`Immer (${q.remember.text})` }] : []),
+      ...(q.rule
+        ? [
+            { key: ALWAYS, text: tr`Immer: ${q.rule}` },
+            { key: FOREVER, text: tr`Dauerhaft: ${q.rule} (auch nach einem Neustart)` },
+          ]
+        : q.remember
+          ? [{ key: ALWAYS, text: tr`Immer (${q.remember.text})` }]
+          : []),
       { key: "n", text: tr`Nein` },
       ...(cut ? [{ key: "v", text: tr`Alles zeigen` }] : []),
     ];
@@ -97,12 +115,24 @@ export class Approvals {
         // an empty answer decides nothing: Enter alone must never approve
       } else if (a === "v" && cut) q.preview(true);
       else if (isYes(a)) return true;
-      else if (isAlways(a)) {
+      else if (q.rule && (isAlways(a) || a === FOREVER)) {
+        this.rules.push(q.rule);
+        if (a === FOREVER) await this.saveRule(q.rule);
+        return true;
+      } else if (isAlways(a)) {
         if (!q.remember) continue; // not offered here
         this.remember(q.remember.key);
         return true;
       } else if (isNo(a)) return tr`Der Benutzer hat diesen Tool-Aufruf abgelehnt.`;
       else return tr`Der Benutzer hat abgelehnt und schreibt: ${answer.trim()}`;
+    }
+  }
+  private async saveRule(rule: string) {
+    try {
+      await allowForever(rule);
+      out(c.gray(tr`    ✓ Gemerkt in ~/.kodo/config.json: ${rule}\n`));
+    } catch (e) {
+      out(c.yellow(tr`    ⚠ Gilt nur für diese Sitzung, Speichern ging nicht: ${(e as Error).message}\n`));
     }
   }
 }

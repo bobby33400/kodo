@@ -184,3 +184,31 @@ export function customProvider(cfg: KodoConfig, id: string): ResolvedCustomProvi
     ),
   };
 }
+
+/**
+ * Change ~/.kodo/config.json; everything `change` does not touch stays. The
+ * file is readable only by the user and replaced in one step.
+ */
+export async function updateUserConfig(change: (raw: KodoConfig) => void) {
+  const file = configPaths(".")[0]!;
+  let raw: KodoConfig = {};
+  const text = await fs.readFile(file, "utf8").catch(() => "");
+  if (text.trim()) {
+    const bare = text.replace(/^\s*\/\/.*$/gm, "");
+    raw = JSON.parse(bare) as KodoConfig;
+    // comments cannot be kept, so keep the old file
+    if (bare !== text) await fs.writeFile(`${file}.bak`, text, { mode: 0o600 });
+  }
+  change(raw);
+  await fs.mkdir(nodePath.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 });
+  await fs.rename(tmp, file);
+}
+
+/** Allow a kind of command for good, e.g. "npm test *". */
+export const allowForever = (rule: string) =>
+  updateUserConfig((raw) => {
+    const allow = raw.permissions?.allow ?? [];
+    if (!allow.includes(rule)) raw.permissions = { ...raw.permissions, allow: [...allow, rule] };
+  });

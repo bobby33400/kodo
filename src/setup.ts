@@ -1,14 +1,13 @@
 /** Setup assistant: address, key and model, tested before they are saved to ~/.kodo/config.json. */
 import { tr } from "./i18n.ts";
-import fs from "node:fs/promises";
-import nodePath from "node:path";
 import type { Agent, AskInfo } from "./agent.ts";
-import { configPaths, loadConfig, type KodoConfig, type ProviderConfig } from "./config.ts";
+import { loadConfig, updateUserConfig, type KodoConfig, type ProviderConfig } from "./config.ts";
 import { activePolicy, directFetch, guardedFetch } from "./policy.ts";
 import { AnthropicProvider } from "./providers/anthropic.ts";
 import { OpenAIProvider } from "./providers/openai.ts";
 import { resolveProvider } from "./providers/resolve.ts";
 import type { CompleteArgs, Provider } from "./providers/types.ts";
+import { SILENT, UnavailableError } from "./agent/requests.ts";
 import { clean } from "./safety.ts";
 import { ALL_TOOLS } from "./tools.ts";
 import { c, out } from "./ui.ts";
@@ -82,26 +81,14 @@ export async function discover(base: string, key: string, anthropic = false): Pr
   return { error: reached ? "none" : "unreachable", detail };
 }
 
-/** Add or replace one provider; everything else in the file stays. Readable only by the user. */
-export async function saveProvider(root: string, id: string, p: ProviderConfig, model?: string) {
-  const file = configPaths(root)[0]!;
-  let raw: Record<string, unknown> = {};
-  const text = await fs.readFile(file, "utf8").catch(() => "");
-  if (text.trim()) {
-    const bare = text.replace(/^\s*\/\/.*$/gm, "");
-    raw = JSON.parse(bare) as Record<string, unknown>;
-    // comments cannot be kept, so keep the old file
-    if (bare !== text) await fs.writeFile(`${file}.bak`, text, { mode: 0o600 });
-  }
-  const providers = (raw.provider ?? {}) as Record<string, ProviderConfig>;
-  const old = providers[id];
-  providers[id] = { ...old, ...p, options: { ...old?.options, ...p.options }, ...(p.models || old?.models ? { models: { ...old?.models, ...p.models } } : {}) };
-  raw.provider = providers;
-  if (model) raw.model = model;
-  await fs.mkdir(nodePath.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 });
-  await fs.rename(tmp, file);
+/** Add or replace one provider in the settings; what is known about it already is kept. */
+export async function saveProvider(id: string, p: ProviderConfig, model?: string) {
+  await updateUserConfig((raw) => {
+    const old = raw.provider?.[id];
+    const models = p.models || old?.models ? { models: { ...old?.models, ...p.models } } : {};
+    raw.provider = { ...raw.provider, [id]: { ...old, ...p, options: { ...old?.options, ...p.options }, ...models } };
+    if (model) raw.model = model;
+  });
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "ki";
@@ -133,7 +120,7 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
     if (!key) return cancelled();
     const found = await discover(p.baseURL, actual(key), p.type === "anthropic");
     if ("error" in found && found.error === "key") return out(c.red(tr`✖ Der Server hat den Key abgelehnt. Nichts gespeichert.\n`)), false;
-    await saveProvider(root, p.id, { options: { apiKey: stored(key) } });
+    await saveProvider(p.id, { options: { apiKey: stored(key) } });
     return activate(agent, root, config);
   }
 
@@ -216,31 +203,44 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
 
   if (anthropic || kind === "3") {
     // built in: kodo knows the address already
-    await saveProvider(root, slug(name), { name, type: anthropic ? "anthropic" : undefined, options: { baseURL, apiKey: stored(key) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
+    await saveProvider(slug(name), { name, type: anthropic ? "anthropic" : undefined, options: { baseURL, apiKey: stored(key) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
   } else {
-    await saveProvider(root, slug(name), { name, options: { baseURL, ...(key ? { apiKey: stored(key) } : {}) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
+    await saveProvider(slug(name), { name, options: { baseURL, ...(key ? { apiKey: stored(key) } : {}) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
   }
   return activate(agent, root, config);
 }
 
 const limits = (m: FoundModel) => (m.context ? { limit: { context: m.context } } : {});
 
-/** Tiny request with a tool, because kodo cannot work without tools. Returns the problem, or null. */
+/** Tiny request with a tool, because kodo cannot work without tools. Holds none of the user's data. */
+const testRequest = (model: string): CompleteArgs => ({
+  model,
+  effort: "low",
+  effortExplicit: false,
+  system: "Reply with OK.",
+  tools: ALL_TOOLS.filter((t) => t.name === "list_dir").map((t) => t.spec),
+  messages: [{ role: "user", content: [{ type: "text", text: "Reply with OK. Do not call a tool." }] }],
+});
+const TEST_TIMEOUT_MS = 60_000;
+
+/** Try a model that is not in use yet. Returns the problem, or null. */
 export async function testModel(provider: Provider, model: string): Promise<string | null> {
-  const args: CompleteArgs = {
-    model,
-    effort: "low",
-    effortExplicit: false,
-    system: "Reply with OK.",
-    tools: ALL_TOOLS.filter((t) => t.name === "list_dir").map((t) => t.spec),
-    messages: [{ role: "user", content: [{ type: "text", text: "Reply with OK. Do not call a tool." }] }],
-  };
-  const quiet = { thinkingStart() {}, thinking() {}, textStart() {}, text() {}, toolStart() {}, notice() {} };
+  return problemOf(provider, model, () => provider.complete(testRequest(model), SILENT, AbortSignal.timeout(TEST_TIMEOUT_MS)));
+}
+
+/** Try the model in use, with policy check and data-flow log like any request. Returns the problem, or null. */
+export async function probe(agent: Agent, signal: AbortSignal): Promise<string | null> {
+  const { provider, opts, requests } = agent;
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(TEST_TIMEOUT_MS)]);
+  return problemOf(provider, opts.model, () => requests.send(provider, testRequest(opts.model), SILENT, limit, { purpose: "Test", show() {} }));
+}
+
+async function problemOf(provider: Provider, model: string, request: () => Promise<unknown>): Promise<string | null> {
   try {
-    await provider.complete(args, quiet, AbortSignal.timeout(60_000));
+    await request();
     return null;
   } catch (e) {
-    const text = provider.describeError(e) ?? (e as Error).message;
+    const text = e instanceof UnavailableError ? e.detail : (provider.describeError(e) ?? (e as Error).message);
     return /tool|function/i.test(text) ? tr`${model} unterstützt offenbar keine Tools; damit kann kodo weder Dateien lesen noch ändern. (${text})` : text;
   }
 }

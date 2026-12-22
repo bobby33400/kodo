@@ -16,7 +16,7 @@ export interface FlowItem {
 
 export interface FlowRecord {
   time: Date;
-  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage" | "Agent";
+  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage" | "Agent" | "Test";
   /** name of the sub-agent */
   who?: string;
   /** false: the request failed; its content counts as not delivered and is listed again next time */
@@ -36,7 +36,7 @@ const baseName = (p: string) => p.split("/").at(-1)!;
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
 export function purposeText({ purpose: p, who }: Pick<FlowRecord, "purpose" | "who">): string {
-  return p === "Agent" ? `Agent ${who}` : p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
+  return p === "Agent" ? `Agent ${who}` : p === "Test" ? "Test" : p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
 }
 
 export function fmtBytes(n: number): string {
@@ -93,7 +93,7 @@ export function describeFlow(args: {
         answers++;
         answerBytes += bytes(JSON.stringify(part));
       } else if (role !== "user") continue;
-      else if (b.type === "text") items.push(...(args.purpose === "Agent" ? [{ label: tr`Auftrag des Modells an den Agenten`, short: tr`Auftrag`, bytes: bytes(b.text ?? "") }] : textItems(b.text ?? "")));
+      else if (b.type === "text") items.push(...(args.purpose === "Test" ? [{ label: tr`fester Testtext, keine Daten von dir`, bytes: bytes(b.text ?? "") }] : args.purpose === "Agent" ? [{ label: tr`Auftrag des Modells an den Agenten`, short: tr`Auftrag`, bytes: bytes(b.text ?? "") }] : textItems(b.text ?? "")));
       else if (b.type === "image") items.push({ label: tr`Bild`, bytes: Math.round(((b as { source?: { data?: string } }).source?.data?.length ?? 0) * 0.75) });
       else if (b.type === "tool_result") {
         const content = typeof b.content === "string" ? b.content : ((b.content as { text?: string }[]) ?? []).map((x) => x.text ?? "").join("\n");
