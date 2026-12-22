@@ -110,10 +110,20 @@ export class Tui {
   private stopped = false;
   private keyStream = new PassThrough();
   private onData = (d: Buffer) => this.handleData(d);
+  /** the screen may hold anything (after a resize): empty it before drawing */
+  private wipe = false;
+  private resizeTimer: NodeJS.Timeout | null = null;
+  /** bottom line of the view and the width it was laid out for, to stay there when the width changes */
+  private anchor = { line: 0, width: 0 };
   private onResize = () => {
-    this.prevFrame = [];
-    this.transcript.clearCache();
-    this.render();
+    this.wipe = true;
+    this.scheduleRender();
+    // terminals move or re-wrap old rows while the window is dragged, some of them late: draw once more when it is quiet
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    this.resizeTimer = setTimeout(() => {
+      this.wipe = true;
+      this.scheduleRender();
+    }, 120);
   };
 
   constructor(app: App, history: string[]) {
@@ -158,7 +168,8 @@ export class Tui {
   }
 
   private openScreen() {
-    process.stdout.write(`${ESC}?1049h${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1000h${ESC}?1006h` : "") +
+    // no automatic line breaks: a row drawn for the old width must not push the others down
+    process.stdout.write(`${ESC}?1049h${ESC}?7l${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1000h${ESC}?1006h` : "") +
         // report focus (for notifications) and the background color (for the auto theme)
         `${ESC}?1004h\x1b]11;?\x1b\\`);
   }
@@ -206,6 +217,7 @@ export class Tui {
     this.stopped = true;
     if (this.spinnerTimer) clearInterval(this.spinnerTimer);
     if (this.renderTimer) clearTimeout(this.renderTimer);
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
     process.stdin.off("data", this.onData);
     process.stdout.off("resize", this.onResize);
     process.off("exit", restoreTerminal);
@@ -331,7 +343,7 @@ export class Tui {
       return;
     }
     if (key.ctrl && key.name === "l") {
-      this.prevFrame = [];
+      this.wipe = true;
       return this.render();
     }
     this.hint = "";
@@ -983,9 +995,16 @@ export class Tui {
       const n = T.lines.length;
       let total = 0;
       for (let i = 0; i < n; i++) total += T.rows(i, mainW, this.accent).length;
-      if (this.scroll > 0 && total > this.lastTotalRows) this.scroll += total - this.lastTotalRows; // stay in place while reading
+      if (this.scroll > 0 && mainW !== this.anchor.width) {
+        // everything wraps differently now: keep the same text at the bottom of the view
+        this.scroll = 0;
+        for (let i = this.anchor.line + 1; i < n; i++) this.scroll += T.rows(i, mainW, this.accent).length;
+      } else if (this.scroll > 0 && total > this.lastTotalRows) this.scroll += total - this.lastTotalRows; // stay in place while reading
       this.lastTotalRows = total;
       this.scroll = Math.min(this.scroll, Math.max(0, total - vh));
+      let bottom = n - 1;
+      for (let below = 0; bottom > 0 && (below += T.rows(bottom, mainW, this.accent).length) <= this.scroll; ) bottom--;
+      this.anchor = { line: bottom, width: mainW };
       const need = vh + this.scroll;
       const all: string[] = [];
       for (let i = n - 1; i >= 0 && all.length < need; i--) all.unshift(...T.rows(i, mainW, this.accent));
@@ -1030,6 +1049,8 @@ export class Tui {
       rightLabel = `${fg(theme.teal)}${n ? tr`${this.search.at + 1} von ${n}` : this.input ? tr`keine Treffer` : tr`Text eingeben`} · ↑ ↓ · Esc${FG0}`;
     } else if (this.scroll) rightLabel = tr`${fg(theme.teal)}↑ ${this.scroll} Zeilen · Esc springt nach unten${FG0}`;
     else if (this.queue.length) rightLabel = tr`${fg(theme.teal)}${this.queue.length} Nachricht(en) warten${FG0}`;
+    const labelRoom = mainW - 6 - displayWidth(badgeText);
+    rightLabel = labelRoom < 6 ? "" : truncate(rightLabel, labelRoom);
     // "╭─" + badge + fill + [" label " + "─"] + "╮" = mainW
     const topFill = mainW - 3 - displayWidth(badgeText) - (rightLabel ? displayWidth(rightLabel) + 3 : 0);
     main.push(border("╭─") + badge + border("─".repeat(Math.max(0, topFill))) + (rightLabel ? ` ${rightLabel} ` + border("─") : "") + border("╮"));
@@ -1064,7 +1085,7 @@ export class Tui {
       main.push(border("│") + " " + (idx === 0 ? prompt : "  ") + padTo(truncate(text, layout.avail), layout.avail) + " " + border("│"));
     }
     // model and context are in the sidebar when it is open
-    const model = this.sidebar ? "" : ` ${truncate(`${agent.provider.label} · ${agent.opts.model}`, Math.max(10, mainW - 12))} `;
+    const model = this.sidebar ? "" : ` ${truncate(`${agent.provider.label} · ${agent.opts.model}`, Math.max(4, mainW - 12))} `;
     const hint = tr` ⏎ senden · ⌃J neue Zeile · / Befehle `;
     const showHint = !this.pendingAsk && !this.search && displayWidth(model) + displayWidth(hint) + 6 <= mainW;
     const botFill = mainW - 3 - displayWidth(model) - (showHint ? displayWidth(hint) : 0) - 1;
@@ -1096,20 +1117,38 @@ export class Tui {
     main.push(" " + left + " ".repeat(Math.max(1, space)) + right + " ");
 
     // ---- compose with sidebar
+    // too little height for everything: the input box at the bottom stays
+    const cut = Math.max(0, main.length - rows);
+    main.splice(0, cut);
     const sidebar = this.sidebar ? this.sidebarLines(rows) : null;
-    const frame = main.map((line, r) => (sidebar ? padTo(truncate(line, mainW), mainW) + `${ESC}0m` + sidebar[r] : line));
     const base = baseCodes();
+    // drawn in one go where the terminal supports it, so nothing flickers
+    let buf = `${ESC}?2026h${ESC}?25l`;
+    if (this.wipe) {
+      this.wipe = false;
+      this.prevFrame = [];
+      buf += `${ESC}0m${base}${ESC}2J`;
+    }
 
     // draw only rows that changed
-    let buf = `${ESC}?25l`;
+    const frame: string[] = [];
     for (let r = 0; r < rows; r++) {
-      const line = frame[r] ?? "";
-      if (this.prevFrame[r] !== line) buf += `${ESC}${r + 1};1H${base}${paint(line)}${ESC}0m${base}${ESC}K`;
+      const line = truncate(main[r] ?? "", mainW);
+      const side = sidebar?.[r] ?? "";
+      frame.push(`${line}\0${side}`);
+      if (this.prevFrame[r] === frame[r]) continue;
+      const at = (col: number) => `${ESC}${r + 1};${col}H`;
+      const clear = `${ESC}0m${base}${ESC}K`;
+      // in a full row, erasing afterwards would take the last character with it
+      const full = displayWidth(line) >= this.cols;
+      buf += (full ? at(Math.max(1, this.cols - 8)) + clear : "") + `${at(1)}${base}${paint(line)}${full ? `${ESC}0m` : clear}`;
+      // placed by column: characters the terminal draws wider or narrower cannot shift it
+      if (side) buf += `${at(mainW + 1)}${base}${paint(side)}${ESC}0m`;
     }
     this.prevFrame = frame;
-    const cursorY = vh + panel.length + 2 + this.choiceRows + (layout.cursorRow - top);
+    const cursorY = Math.max(1, vh + panel.length + 2 + this.choiceRows + (layout.cursorRow - top) - cut);
     const cursorX = 5 + layout.cursorCol;
-    buf += `${ESC}${cursorY};${cursorX}H${ESC}?25h`;
+    buf += `${ESC}${cursorY};${cursorX}H${ESC}?25h${ESC}?2026l`;
     process.stdout.write(buf);
   }
 
@@ -1212,7 +1251,7 @@ function shortDir(dir: string): string {
 }
 
 function restoreTerminal() {
-  process.stdout.write(`${ESC}?1004l${ESC}?1000l${ESC}?1006l${ESC}?2004l${ESC}0m${ESC}?25h${ESC}?1049l`);
+  process.stdout.write(`${ESC}?1004l${ESC}?1000l${ESC}?1006l${ESC}?2004l${ESC}0m${ESC}?25h${ESC}?7h${ESC}?1049l`);
 }
 
 function prevCharLen(s: string, i: number) {
