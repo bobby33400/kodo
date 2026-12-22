@@ -186,22 +186,33 @@ test("start screen and sidebar can be copied as well, each on its own", async ()
   assert.doesNotMatch(text, /│|links/);
 });
 
-test("the marked part is shown, keys remove it, Ctrl+C copies instead of quitting", async () => {
+test("marked while dragging; after copying the mark goes and a tick appears", async () => {
   const s = new Screen(60).write("answer", "eins zwei drei");
   s.tui.app.agent.messages.push({ role: "user", content: "x" });
   const z = await s.find("zwei");
-  await s.drag(z, { x: z.end, y: z.y });
   const row = () => s.tui.prevFrame.find((r: string) => r.includes("eins"));
+  s.mouse(0, z.x, z.y);
+  s.mouse(32, z.end, z.y);
   await s.view();
   assert.match(row(), /eins \x1b\[7mzwei\x1b\[27m drei/);
-  assert.match((await s.view()).at(-1)!, /kopiert|copied/);
-  await fs.rm(`${bin}/clip`);
-  s.tui.onKey("\x03", { ctrl: true, name: "c" });
+  s.mouse(0, z.end, z.y, "m");
   await s.tui.copying;
   assert.equal(await clip(), "zwei");
-  assert.equal(s.tui.quitArmed, 0);
-  await s.view();
+  assert.match((await s.view()).at(-1)!, /^ ✓ (Kopiert|Copied)/);
   assert.doesNotMatch(row(), /\x1b\[7m/);
+  assert.equal(s.tui.selection, null);
+  // Ctrl+C out of habit does nothing, the next one works as always
+  s.tui.onKey("\x03", { ctrl: true, name: "c" });
+  assert.equal(s.tui.quitArmed, 0);
+  s.tui.onKey("\x03", { ctrl: true, name: "c" });
+  assert.ok(s.tui.quitArmed > 0);
+  // a new mark begun while copying is left alone
+  s.tui.quitArmed = 0;
+  await s.view();
+  s.mouse(0, z.x, z.y), s.mouse(32, z.end, z.y), s.mouse(0, z.end, z.y, "m");
+  s.mouse(0, z.x - 5, z.y), s.mouse(32, z.x, z.y);
+  await s.tui.copying;
+  assert.ok(s.tui.selection);
 });
 
 test("scrolling: the selection stays with its text and grows past the edge", async () => {

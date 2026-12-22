@@ -38,7 +38,7 @@ kodo merkt sich diese drei Einstellungen in `~/.kodo/ui.json`.
 
 Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `j`/`i`/`n` (englisch `y`/`a`/`n`) und Enter oder mit Feedback als Text.
 
-**Kopieren mit der Maus:** Text markieren und loslassen, schon ist er in der Zwischenablage. Doppelklick nimmt ein Wort oder einen Pfad, Dreifachklick die ganze Zeile. Das geht im Verlauf, im Eingabefeld und in der Seitenleiste. Umbrochene Zeilen kommen wieder als eine an, Code ohne Rahmen. Hältst du die Maus am oberen oder unteren Rand, scrollt der Verlauf weiter. Ein Klick ins Eingabefeld setzt den Cursor. Über SSH muss das Terminal OSC 52 unterstützen.
+**Kopieren mit der Maus:** Text markieren und loslassen, schon ist er in der Zwischenablage. Die Markierung verschwindet, und unten steht kurz „✓ Kopiert“. Doppelklick nimmt ein Wort oder einen Pfad, Dreifachklick die ganze Zeile. Das geht im Verlauf, im Eingabefeld und in der Seitenleiste. Umbrochene Zeilen kommen wieder als eine an, Code ohne Rahmen. Hältst du die Maus am oberen oder unteren Rand, scrollt der Verlauf weiter. Ein Klick ins Eingabefeld setzt den Cursor. Über SSH muss das Terminal OSC 52 unterstützen.
 
 Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste** (je nach Terminal **Fn** oder Umschalt). Ohne Maus in kodo: `KODO_MOUSE=0 kodo`. Die alte zeilenweise Ansicht gibt es mit `kodo --classic` (oder `KODO_UI=classic`).
 

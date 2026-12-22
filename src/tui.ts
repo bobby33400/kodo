@@ -444,17 +444,24 @@ export class Tui {
 
   /** one after the other: a triple click copies twice, and the last one has to win */
   private copying: Promise<void> = Promise.resolve();
+  private copiedAt = 0;
 
   private copySelection() {
     const text = this.selectedText();
-    if (text.trim()) this.copying = this.copying.then(() => this.copy(text));
+    const marked = this.selection;
+    this.copying = this.copying.then(async () => {
+      if (text.trim()) await this.copy(text);
+      // done: the mark goes, unless the user is marking something else already
+      if (this.selection === marked) this.selection = null;
+      this.scheduleRender();
+    });
   }
 
   private async copy(text: string) {
     const lines = text.split("\n").length;
     const ok = await toClipboard(text);
-    const note = (this.hint = !ok ? tr`Zwischenablage nicht verfügbar` : lines > 1 ? tr`✓ ${lines} Zeilen kopiert` : tr`✓ kopiert`);
-    this.scheduleRender();
+    this.copiedAt = Date.now();
+    const note = (this.hint = !ok ? tr`Zwischenablage nicht verfügbar` : `${fg(theme.green)}${ESC}1m✓ ${lines > 1 ? tr`${lines} Zeilen kopiert` : tr`Kopiert`}${ESC}22m`);
     setTimeout(() => {
       if (this.hint === note) this.hint = "";
       this.scheduleRender();
@@ -488,12 +495,14 @@ export class Tui {
 
   private onKey(str: string | undefined, key: Key) {
     if (this.selection) {
-      const copy = key.ctrl && key.name === "c";
-      if (copy) this.copySelection();
       this.selection = this.press = null;
       this.stopEdge();
       this.scheduleRender();
-      if (copy) return; // a habit from other programs: it must not abort or quit anything
+    }
+    // Ctrl+C right after marking is a habit from other programs: it must not abort or quit anything
+    if (key.ctrl && key.name === "c" && Date.now() - this.copiedAt < 2000) {
+      this.copiedAt = 0;
+      return;
     }
     const pause = Date.now() - this.lastKeyAt;
     this.lastKeyAt = Date.now();
