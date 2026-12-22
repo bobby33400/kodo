@@ -7,6 +7,8 @@ export interface Prefs {
   theme?: string;
   language?: string;
   notify?: boolean;
+  /** also load skills written for Claude Code */
+  claudeSkills?: boolean;
 }
 
 const file = () => nodePath.join(kodoHome(), "ui.json");

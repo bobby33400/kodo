@@ -51,7 +51,7 @@ const SECRET_DIRS = new Set([".ssh", ".aws", ".gnupg", ".kodo", ".git"]);
 export function isSensitive(path: string): boolean {
   const parts = path.split(/[\\/]/).filter((x) => x && x !== ".");
   const name = parts.at(-1) ?? "";
-  if (parts[0] === ".kodo" && parts[1] === "commands") return false;
+  if (parts[0] === ".kodo" && ["commands", "skills"].includes(parts[1] ?? "") && !SECRET_NAMES.some((re) => re.test(name))) return false;
   if (parts.some((x) => SECRET_DIRS.has(x.toLowerCase()))) return true;
   if (/\.(example|sample|template|dist)$/i.test(name)) return false;
   return SECRET_NAMES.some((re) => re.test(name));

@@ -140,6 +140,33 @@ description: Code-Review einer Datei
 Prüfe $ARGUMENTS auf Fehler und Sicherheitslücken. Ändere nichts.
 ```
 
+## Skills
+
+Ein Skill ist ein Ordner mit einer Anleitung (`SKILL.md`) und bei Bedarf weiteren Dateien. Das Modell sieht nur Name und Beschreibung und lädt die Anleitung erst, wenn sie zur Aufgabe passt.
+
+```bash
+/skills new release     # legt .kodo/skills/release/SKILL.md an
+```
+
+```markdown
+---
+name: release
+description: Release vorbereiten, wenn eine neue Version veröffentlicht werden soll.
+---
+1. `npm test` ausführen, bei Fehlern abbrechen
+2. Version in package.json erhöhen
+3. CHANGELOG.md nach vorlage.md ergänzen
+```
+
+- **Orte:** `.kodo/skills/` im Projekt (hat Vorrang) und `~/.kodo/skills/` für eigene. Skills von Claude Code (`~/.claude/skills`, `.claude/skills`) lädt kodo erst nach `/skills claude on`.
+- **Starten:** automatisch, wenn die Beschreibung passt, oder direkt mit `/release 1.2`. `$ARGUMENTS` in der Anleitung wird durch den Text dahinter ersetzt.
+- **Nur von Hand:** `disable-model-invocation: true` im Kopf. **Nur automatisch:** `user-invocable: false`.
+- **Rechte:** Ein Skill erlaubt nichts von selbst. Seine Skripte laufen über Bash und brauchen deine Freigabe. Dateien außerhalb seines Ordners und Zugangsdaten liest das Skill-Tool nicht.
+- **Datenfluss:** Die Liste (Namen, Beschreibungen) geht mit dem Systemprompt an den Anbieter, eine Anleitung erst beim Laden. Beides steht in `/datenfluss`.
+- Neue oder geänderte Skills gelten für das Modell ab `/clear` oder dem nächsten Start, als `/name` sofort.
+
+**Was wofür?** `AGENTS.md`: kurze Regeln, die immer gelten. Eigene Befehle: Aufträge, die du selbst startest. Skills: längere Abläufe, die kodo bei Bedarf nutzt.
+
 ## Sicherheit, Freigabeliste und Datenschutz
 
 ### Dateien mit Zugangsdaten
@@ -225,6 +252,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/diff` | nicht committete Änderungen anzeigen |
 | `/commit [nachricht]` | Änderungen committen; ohne Text schreibt das Modell die Nachricht |
 | `/check [befehl\|off]` | Prüfung nach Dateiänderungen festlegen |
+| `/skills`, `/skills new <name>` | Skills anzeigen, anlegen |
 | `/init` | AGENTS.md für das Projekt anlegen lassen |
 | `/copy` | letzte Antwort in die Zwischenablage |
 | `/export [datei]` | Unterhaltung als Markdown speichern |
@@ -257,6 +285,7 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/config.ts` | Konfigurationsdatei (opencode-Format) |
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
+| `src/skills.ts` | Skills finden, lesen, anlegen |
 | `src/permissions.ts` | Befehlsregeln |
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |

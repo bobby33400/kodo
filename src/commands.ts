@@ -13,6 +13,7 @@ import { fmtBytes, purposeText, shortEndpoint } from "./dataflow.ts";
 import type { Suggestion } from "./menu.ts";
 import { c, clearScreen, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
+import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit } from "./git.ts";
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -25,7 +26,12 @@ export interface CommandContext {
   runPrompt(text: string, typed?: boolean): Promise<void>;
   /** show kodo as busy (abortable with Ctrl+C) while a command works */
   busy(work: (signal: AbortSignal) => Promise<void>): Promise<void>;
-  /** commands from .kodo/commands/*.md */
+  skills: Skill[];
+  /** send a skill's instructions together with what the user typed */
+  runSkill(skill: Skill, arg: string): Promise<void>;
+  /** look for new command files and skills */
+  refreshCommands(): Promise<void>;
+  /** commands from .kodo/commands/*.md and skills */
   custom: Command[];
   /** summarize the conversation (abortable with Ctrl+C) */
   compact(): Promise<void>;
@@ -256,6 +262,19 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "skills",
+    args: "[new <name>]",
+    get description() {
+      return tr`Skills anzeigen oder anlegen (Anleitungen, die KODO bei Bedarf lädt)`;
+    },
+    complete: () => [
+      { value: "new", hint: tr`neuen Skill im Projekt anlegen: new <name>`, submit: false },
+      { value: "claude on", hint: tr`auch Skills von Claude Code laden` },
+      { value: "claude off", hint: tr`Skills von Claude Code nicht laden` },
+    ],
+    run: runSkills,
+  },
+  {
     name: "init",
     get description() {
       return tr`AGENTS.md für dieses Projekt anlegen lassen`;
@@ -421,7 +440,7 @@ export function findCommand(name: string, custom: Command[] = []): Command | und
  * <project>/.kodo/commands/review.md become /review (project wins). The text is
  * sent as a message; $ARGUMENTS is replaced by what follows the command.
  */
-export async function loadCustomCommands(root: string): Promise<Command[]> {
+export async function loadCustomCommands(root: string, skills: Skill[] = []): Promise<Command[]> {
   const found = new Map<string, Command>();
   for (const [dir, where] of [[nodePath.join(kodoHome(), "commands"), tr`eigener Befehl`], [nodePath.join(root, ".kodo", "commands"), tr`Projekt-Befehl`]] as const) {
     for (const file of (await fs.readdir(dir).catch(() => [])).filter((f) => f.endsWith(".md")).sort()) {
@@ -440,7 +459,39 @@ export async function loadCustomCommands(root: string): Promise<Command[]> {
       });
     }
   }
+  for (const s of skills) {
+    if (!s.forUser || found.has(s.name) || findCommand(s.name)) continue;
+    found.set(s.name, { name: s.name, args: "[text]", description: `${s.description} (Skill, ${originText(s)})`, run: (ctx, arg) => ctx.runSkill(s, arg) });
+  }
   return [...found.values()];
+}
+
+async function runSkills(ctx: CommandContext, arg: string) {
+  const [what, value] = arg.split(/\s+/);
+  if (what === "claude" && (value === "on" || value === "off")) {
+    savePrefs({ claudeSkills: value === "on" });
+    ctx.agent.refreshInstructions();
+    out(c.gray(value === "on" ? tr`Skills aus ~/.claude/skills und .claude/skills werden jetzt mit geladen. Namen und Beschreibungen gehen ab der nächsten Nachricht an ${ctx.agent.provider.label}.\n` : tr`Claude-Skills werden nicht mehr geladen.\n`));
+  } else if (what === "new") {
+    if (!value || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value)) return void out(c.red(tr`Name fehlt oder ist ungültig. Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche, z. B. /skills new release\n`));
+    try {
+      out(c.green(tr`✓ Angelegt: ${await createSkill(ctx.root, value)}\n`));
+      out(c.gray(tr`Trag dort Beschreibung und Schritte ein. KODO erkennt an der Beschreibung, wann der Skill passt.\n`));
+      ctx.agent.refreshInstructions();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      out(c.red(tr`Den Skill "${value}" gibt es schon.\n`));
+    }
+    return ctx.refreshCommands();
+  } else if (what) return void out(c.red("/skills · /skills new <name> · /skills claude on|off\n"));
+  await ctx.refreshCommands();
+  if (!ctx.skills.length) return void out(c.gray(tr`Noch keine Skills. Mit /skills new <name> legst du einen im Projekt an.\n`));
+  out("\n");
+  for (const s of ctx.skills) {
+    const limits = !s.forModel ? tr`nur mit /${s.name}` : !s.forUser ? tr`nur automatisch` : "";
+    out(`${c.cyan(s.name)}  ${c.gray(`${originText(s)}${limits ? ` · ${limits}` : ""}`)}\n  ${s.description}\n`);
+  }
+  out(c.gray(tr`\nKODO lädt passende Skills selbst; mit /name startest du einen direkt.\n`));
 }
 
 const commitPrompt = () => tr`Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.`;
@@ -529,7 +580,7 @@ export function commandSuggestions(ctx: CommandContext, line: string): { items: 
     const items = cmd
       .complete(ctx)
       .filter((s) => s.value.toLowerCase().includes(q) || (s.hint ?? "").toLowerCase().includes(q))
-      .map((s) => ({ ...s, submit: true }));
+      .map((s) => ({ submit: true, ...s }));
     return { items, from: line.length - withArg[2]!.length };
   }
   return null;

@@ -6,6 +6,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { resolveInside, isSensitiveFile, relPath } from "./safety.ts";
 import { runCommand, execText } from "./exec.ts";
 import { gitFiles } from "./git.ts";
+import { skillFile, skillText, type Skill } from "./skills.ts";
 
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 
@@ -17,6 +18,7 @@ export interface ToolContext {
   signal: AbortSignal;
   /** environment for shell commands (without keys and tokens) */
   env?: NodeJS.ProcessEnv;
+  skills?: Skill[];
 }
 
 export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -375,5 +377,31 @@ const listDir = tool({
   },
 });
 
+// ---------------------------------------------------------------- skill
+const skill = tool({
+  name: "skill",
+  mutating: false,
+  schema: z.object({ name: z.string().min(1), file: z.string().optional() }),
+  spec: {
+    name: "skill",
+    description: "Load the instructions of a skill listed in <skills>, or one more file from its folder.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Name of the skill" },
+        file: { type: "string", description: "Optional: a file inside the skill's folder, e.g. \"checklist.md\"" },
+      },
+      required: ["name"],
+    },
+  },
+  describe: (i) => (i.file ? `${i.name} · ${i.file}` : i.name),
+  async run(i, ctx) {
+    const list = (ctx.skills ?? []).filter((s) => s.forModel);
+    const s = list.find((x) => x.name === i.name.toLowerCase());
+    if (!s) throw new Error(tr`Skill "${i.name}" gibt es nicht. Vorhanden: ${list.map((x) => x.name).join(", ") || "–"}`);
+    return truncate(i.file ? await skillFile(s, i.file) : await skillText(s), 100_000);
+  },
+});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir];
+export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill];

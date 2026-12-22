@@ -136,6 +136,7 @@ const TOOL_LABELS: Record<string, string> = {
   glob: "Glob",
   grep: "Grep",
   list_dir: "List",
+  skill: "Skill",
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;

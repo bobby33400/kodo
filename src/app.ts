@@ -10,6 +10,8 @@ import { PolicyError } from "./policy.ts";
 import { runCommand, headTail } from "./exec.ts";
 import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
 import { FileIndex, expandMentions } from "./files.ts";
+import { fmtBytes } from "./dataflow.ts";
+import { loadSkills, originText, skillText, type Skill } from "./skills.ts";
 import type { SuggestionResult } from "./menu.ts";
 import { MarkdownStream } from "./markdown.ts";
 import { c, out, section, hasActivityBar, toolLabel } from "./ui.ts";
@@ -50,6 +52,9 @@ export class App {
       },
       custom: [],
       runPrompt: (text, typed) => this.send(text, typed),
+      skills: [],
+      runSkill: (skill, arg) => this.send(arg, true, skill),
+      refreshCommands: () => this.refreshCommands(),
       busy: async (work) => {
         const signal = this.begin();
         try {
@@ -71,7 +76,8 @@ export class App {
 
   /** Pick up new or changed .kodo/commands/*.md files. */
   async refreshCommands() {
-    this.ctx.custom = await loadCustomCommands(this.root).catch(() => []);
+    this.ctx.skills = await loadSkills(this.root).catch(() => []);
+    this.ctx.custom = await loadCustomCommands(this.root, this.ctx.skills).catch(() => []);
   }
 
   get busy() {
@@ -133,19 +139,26 @@ export class App {
     this.onChange();
   }
 
-  async send(text: string, typed = true) {
+  /** `skill` goes in front of the message as it is; "@" in it is not a file. */
+  async send(text: string, typed = true, skill?: Skill) {
     const signal = this.begin();
     const agent = this.agent;
     try {
       const expanded = await expandMentions(this.root, text, typed);
+      let message = expanded.text;
+      if (skill) {
+        const instructions = await skillText(skill, text);
+        message = `${instructions}\n\n${expanded.text || tr`Führe diesen Skill jetzt aus.`}`;
+        out(c.gray(`◇ Skill ${skill.name} (${originText(skill)}) · ${fmtBytes(Buffer.byteLength(instructions))}\n`));
+      }
       if (expanded.attached.length) out(c.gray(`📎 ${expanded.attached.join(", ")}\n`));
       if (expanded.missing.length) out(c.yellow(tr`Nicht gefunden, nicht angehängt: ${expanded.missing.join(", ")}\n`));
       if (expanded.secret.length) {
         const names = expanded.secret.join(", ");
         out(c.yellow(typed ? tr`⚠ ${names}: enthält vermutlich Zugangsdaten und geht jetzt an ${agent.provider.label}.\n` : tr`⚠ ${names}: nicht angehängt (mögliche Zugangsdaten). Zum Senden selbst mit @ eintippen.\n`));
       }
-      if (!agent.session.title) agent.session.title = text.slice(0, 60).replace(/\s+/g, " ");
-      await agent.run(expanded.text, signal);
+      if (!agent.session.title) agent.session.title = (skill ? `/${skill.name} ${text}` : text).trim().slice(0, 60).replace(/\s+/g, " ");
+      await agent.run(message, signal);
     } catch (e) {
       out(errorText(e, agent.provider.describeError(e)));
     } finally {
@@ -205,6 +218,7 @@ export class App {
           .filter((b) => b.type === "text")
           .map((b) => String(b.text))
           .join("\n")
+          .replace(/^<skill name="([\w-]+)">\n[\s\S]*\n<\/skill>\n\n/, "/$1 ")
           .replace(/\n\n<(file|directory) path=[\s\S]*$/, "")
           .trim();
         if (!text) continue;

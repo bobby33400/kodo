@@ -114,6 +114,10 @@ export function describeFlow(args: {
 function textItems(text: string): FlowItem[] {
   const items: FlowItem[] = [];
   let rest = text;
+  rest = rest.replace(/<skill name="([\w-]+)">\n([\s\S]*)\n<\/skill>/g, (_m, name: string, body: string) => {
+    items.push({ label: `Skill ${name}`, bytes: bytes(body) });
+    return "";
+  });
   rest = rest.replace(/<file path="([^"]+)">\n?([\s\S]*?)\n?<\/file>/g, (_m, path: string, body: string) => {
     items.push({ label: tr`Datei ${path}`, bytes: bytes(body), short: baseName(path) });
     return "";
@@ -150,6 +154,8 @@ function toolResultLabel(call: { name: string; input: Record<string, unknown> } 
       const range = typeof i.offset === "number" || typeof i.limit === "number" ? tr` (ab Zeile ${from})` : "";
       return tr`Dateiinhalt ${s(i.path)}${range}`;
     }
+    case "skill":
+      return `Skill ${s(i.name)}${i.file ? `: ${s(i.file)}` : ""}`;
     case "bash":
       return tr`Befehlsausgabe: ${s(i.command)}`;
     case "grep":

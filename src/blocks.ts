@@ -33,6 +33,8 @@ export function viewResult(tool: string, result: string, error: boolean): Result
   if (error) return { error, summary: "", lines, peek: 6, from: "start" };
   const v = (summary: string, peek = 0, body = lines): ResultView => ({ error, summary, lines: body, peek, from: "end" });
   switch (tool) {
+    case "skill":
+      return v(plural(lines.length, tr`Zeile`, tr`Zeilen`));
     case "read_file":
       return v(plural(raw.split("\n").filter((l) => /^ *\d+\t/.test(l)).length, tr`Zeile`, tr`Zeilen`));
     case "grep":
