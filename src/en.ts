@@ -880,6 +880,7 @@ export const en: Record<string, string> = {
   "[thema|befehl]": "[topic|command]",
   "Übersicht; mit Thema oder Befehl: Einzelheiten": "overview; with a topic or command: details",
   "alles": "all",
+  "alle Befehle und Tasten mit Beschreibung": "all commands and keys with descriptions",
   "alle Befehle und Tasten": "all commands and keys",
   "unterhaltung": "conversation",
   "neu anfangen, zurückgehen, nachfragen": "start over, go back, ask",
@@ -919,7 +920,7 @@ export const en: Record<string, string> = {
   "Esc Esc zurück": "Esc Esc go back",
   "Strg+O Details": "Ctrl+O details",
   "Strg+F suchen": "Ctrl+F search",
-  "Mehr dazu: /help {0} · /help btw · /help alles": "More: /help {0} · /help btw · /help all",
+  "Mehr dazu: /help {0} · /help btw · /help-all": "More: /help {0} · /help btw · /help-all",
   "Kein Thema und kein Befehl: {0}. Übersicht: /help\n": "No such topic or command: {0}. Overview: /help\n",
   "\n  Auch: {0}\n": "\n  Also: {0}\n",
 };

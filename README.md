@@ -279,7 +279,7 @@ Tippe `/` für das Menü. Übersicht:
 
 | Befehl | Wirkung |
 |---|---|
-| `/help`, `/help <thema>`, `/help <befehl>`, `/help alles` | Übersicht nach Themen, Einzelheiten, alles auf einmal |
+| `/help`, `/help <thema>`, `/help <befehl>`, `/help-all` | Übersicht nach Themen, Einzelheiten, alles auf einmal |
 | `/clear` (oder `/new`) | Verlauf und Bildschirm leeren, neue Sitzung |
 | `/sessions`, `/load <id>` | gespeicherte Sitzungen anzeigen / fortsetzen |
 | `/plan`, `/build` | Modus wechseln (oder Tab bei leerer Zeile) |

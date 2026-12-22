@@ -173,11 +173,11 @@ test("/help: every command has one topic; overview, topic, command, unknown", as
   const all = topics().flatMap((t) => t.commands.map((n) => findCommand(n)));
   assert.deepEqual(COMMANDS.filter((c) => all.filter((x) => x === c).length !== 1).map((c) => c.name), []);
   assert.equal(all.length, COMMANDS.length);
-  const help = async (arg: string) => {
+  const help = async (arg: string, name = "help") => {
     let text = "";
     const before = getSink();
     setSink({ write: (s) => void (text += stripAnsi(s)) });
-    await findCommand("help")!.run({ custom: [{ name: "deploy", description: "Meins", run() {} }], agent: { lastAnswer: () => "" } } as any, arg);
+    await findCommand(name)!.run({ custom: [{ name: "deploy", description: "Meins", run() {} }], agent: { lastAnswer: () => "" } } as any, arg);
     setSink(before);
     return text;
   };
@@ -189,6 +189,7 @@ test("/help: every command has one topic; overview, topic, command, unknown", as
   assert.match(await help("effort"), /\/effort <stufe>\n[\s\S]*xhigh +\u00a0gründlicher/);
   assert.match(await help("/clear"), /Auch: \/new/);
   assert.match(await help("alles"), /\/clear[\s\S]*Strg\+L/);
+  assert.equal(await help("", "help-all"), await help("alles"));
   assert.match(await help("quatsch"), /Kein Thema/);
   // wrapped descriptions stay in their column
   assert.deepEqual(plain(wrapAnsi("  /a   \u00a0eins zwei drei", 16)), ["  /a   \u00a0eins", "        zwei", "        drei"]);

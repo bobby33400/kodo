@@ -82,6 +82,13 @@ export const COMMANDS: Command[] = [
     run: printHelp,
   },
   {
+    name: "help-all",
+    get description() {
+      return tr`alle Befehle und Tasten mit Beschreibung`;
+    },
+    run: (ctx) => printHelp(ctx, tr`alles`),
+  },
+  {
     name: "clear",
     aliases: ["new"],
     get description() {
@@ -769,7 +776,7 @@ export function topics(): { name: string; about: string; commands: string[] }[] 
     { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup"] },
     { name: tr`erweitern`, about: tr`Skills, Sub-Agenten, eigene Befehle`, commands: ["skills", "agents"] },
     { name: tr`datenschutz`, about: tr`was wohin geht und was erlaubt ist`, commands: ["dataflow", "policy"] },
-    { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "notify", "help", "exit"] },
+    { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "notify", "help", "help-all", "exit"] },
     { name: tr`tasten`, about: tr`Tastenkürzel und Eingabe`, commands: [] },
   ];
 }
@@ -817,7 +824,7 @@ function printHelp(ctx: CommandContext, arg: string) {
       const names = t.commands.length ? members(t).map((cmd) => `/${cmd.name}`) : [tr`@datei`, tr`!befehl`, tr`Tab Modus`, tr`Esc abbrechen`, tr`Esc Esc zurück`, tr`Strg+O Details`, tr`Strg+F suchen`];
       out(`  ${names.map((n) => c.cyan(n)).join(c.faint(" · "))}\n`);
     }
-    return out(`\n${c.gray(tr`Mehr dazu: /help ${list[0]!.name} · /help btw · /help alles`)}\n`);
+    return out(`\n${c.gray(tr`Mehr dazu: /help ${list[0]!.name} · /help btw · /help-all`)}\n`);
   }
   if (q === tr`alles`) return list.forEach(topic);
 
