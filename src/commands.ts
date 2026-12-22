@@ -1,7 +1,6 @@
 import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { spawn } from "node:child_process";
 import { askUser, yesKey, type Agent, type Effort, type Turn } from "./agent.ts";
 import { savePrefs, loadPrefs } from "./prefs.ts";
 import { THEMES, setTheme, themeName } from "./theme.ts";
@@ -15,6 +14,7 @@ import { c, clearScreen, getSink, modeLabel, out } from "./ui.ts";
 import { clean } from "./safety.ts";
 import { HANG } from "./text.ts";
 import { runSetup } from "./setup.ts";
+import { toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
 import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agents.ts";
@@ -791,6 +791,7 @@ const keys = (): [string, string][] => [
   [tr`Strg+J`, tr`neue Zeile`],
   ["↑ ↓", tr`im Menü auswählen, sonst frühere Eingaben`],
   ["PgUp PgDn", tr`im Verlauf scrollen`],
+  [tr`Maus`, tr`Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile`],
   [tr`Strg+O`, tr`Tool-Ausgaben und Datenfluss auf- und zuklappen`],
   [tr`Strg+F`, tr`im Verlauf suchen`],
   [tr`Strg+P / N`, tr`zur vorigen / nächsten eigenen Nachricht`],
@@ -849,16 +850,6 @@ function printHelp(ctx: CommandContext, arg: string) {
     columns(values.map((v) => [v.value, v.hint ?? ""]));
   }
   if (others.length) out(c.gray(tr`\n  Auch: ${others.map((a) => "/" + a).join(", ")}\n`));
-}
-
-function toClipboard(text: string): Promise<boolean> {
-  const cmd = process.platform === "darwin" ? ["pbcopy"] : ["xclip", "-selection", "clipboard"];
-  return new Promise((resolve) => {
-    const p = spawn(cmd[0]!, cmd.slice(1));
-    p.on("error", () => resolve(false));
-    p.on("close", (code) => resolve(code === 0));
-    p.stdin.end(text);
-  });
 }
 
 function toMarkdown(s: Session): string {

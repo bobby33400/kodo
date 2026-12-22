@@ -923,4 +923,9 @@ export const en: Record<string, string> = {
   "Mehr dazu: /help {0} · /help btw · /help-all": "More: /help {0} · /help btw · /help-all",
   "Kein Thema und kein Befehl: {0}. Übersicht: /help\n": "No such topic or command: {0}. Overview: /help\n",
   "\n  Auch: {0}\n": "\n  Also: {0}\n",
+  "Zwischenablage nicht verfügbar": "Clipboard not available",
+  "✓ {0} Zeilen kopiert": "✓ {0} lines copied",
+  "✓ kopiert": "✓ copied",
+  "Maus": "Mouse",
+  "Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile": "marking text copies it; double click: word, triple click: line",
 };

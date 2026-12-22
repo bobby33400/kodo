@@ -54,3 +54,22 @@ export async function clipboardImage(): Promise<string | null> {
   await fs.rm(nodePath.dirname(file), { recursive: true, force: true });
   return null;
 }
+
+/** Put text into the clipboard. Over SSH the terminal is asked to do it (OSC 52), because the clipboard is on the other side. */
+export async function toClipboard(text: string): Promise<boolean> {
+  const viaTerminal = () => {
+    if (!process.stdout.isTTY) return false;
+    process.stdout.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
+    return true;
+  };
+  if (process.env.SSH_CONNECTION) return viaTerminal();
+  const cmd = process.platform === "darwin" ? ["pbcopy"] : process.env.WAYLAND_DISPLAY ? ["wl-copy"] : ["xclip", "-selection", "clipboard"];
+  return new Promise((resolve) => {
+    // without a UTF-8 locale pbcopy garbles umlauts
+    const p = spawn(cmd[0]!, cmd.slice(1), { stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
+    p.on("error", () => resolve(false));
+    p.on("close", (code) => resolve(code === 0));
+    p.stdin.on("error", () => {});
+    p.stdin.end(text);
+  });
+}

@@ -16,7 +16,8 @@ import { baseCodes, paint, setTerminalBackground, themeName } from "./theme.ts";
 import { loadPrefs } from "./prefs.ts";
 import type { Suggestion } from "./menu.ts";
 import { TASK_MARK, fmtTokens, type AskInfo, type Task } from "./agent.ts";
-import { clipboardImage, droppedImage, editText, editorCommand } from "./external.ts";
+import { clipboardImage, droppedImage, editText, editorCommand, toClipboard } from "./external.ts";
+import { cut, indexAt, invert, order, tidy, wordAt, type Spot } from "./select.ts";
 import { fmtBytes, shortEndpoint } from "./dataflow.ts";
 import { errorText } from "./app.ts";
 import { MarkdownStream } from "./markdown.ts";
@@ -35,6 +36,15 @@ interface Aside {
   scroll: number;
   ac: AbortController;
 }
+
+/** Text marked with the mouse; b is where the mouse is, so it can lie before a. */
+type Selection =
+  | { area: "text"; a: Spot; b: Spot }
+  /** positions in the input text, both characters included */
+  | { area: "input"; a: number; b: number }
+  /** anything else on screen, within the main column or the sidebar */
+  | { area: "screen"; a: Point; b: Point; left: number; right: number };
+type Point = { x: number; y: number };
 
 const ESC = "\x1b[";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -94,6 +104,14 @@ export class Tui {
   private pasted = "";
   /** long pastes: placeholder shown in the input box -> full text */
   private pastes = new Map<string, string>();
+  private selection: Selection | null = null;
+  /** left button is down: where, and what it hit */
+  private press: { at: Point; start: Selection | null } | null = null;
+  private clicks = { x: -1, y: -1, time: 0, n: 0, cursor: 0 };
+  /** keeps scrolling while the mouse is held at the edge */
+  private edgeTimer: NodeJS.Timeout | null = null;
+  /** what is where on screen, from the last drawing */
+  private map = { height: 0, width: 0, rows: [] as (Spot | undefined)[], inputY: 0, inputTop: 0, inputRows: 0 };
   private lastEsc = 0;
   /** short note in the status bar until the next key */
   private hint = "";
@@ -116,6 +134,7 @@ export class Tui {
   /** bottom line of the view and the width it was laid out for, to stay there when the width changes */
   private anchor = { line: 0, width: 0 };
   private onResize = () => {
+    this.selection = this.press = null;
     this.wipe = true;
     this.scheduleRender();
     // terminals move or re-wrap old rows while the window is dragged, some of them late: draw once more when it is quiet
@@ -169,7 +188,7 @@ export class Tui {
 
   private openScreen() {
     // no automatic line breaks: a row drawn for the old width must not push the others down
-    process.stdout.write(`${ESC}?1049h${ESC}?7l${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1000h${ESC}?1006h` : "") +
+    process.stdout.write(`${ESC}?1049h${ESC}?7l${ESC}2J${ESC}?2004h` + (this.mouse ? `${ESC}?1002h${ESC}?1006h` : "") +
         // report focus (for notifications) and the background color (for the auto theme)
         `${ESC}?1004h\x1b]11;?\x1b\\`);
   }
@@ -218,6 +237,7 @@ export class Tui {
     if (this.spinnerTimer) clearInterval(this.spinnerTimer);
     if (this.renderTimer) clearTimeout(this.renderTimer);
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    this.stopEdge();
     process.stdin.off("data", this.onData);
     process.stdout.off("resize", this.onResize);
     process.off("exit", restoreTerminal);
@@ -261,7 +281,7 @@ export class Tui {
     let s = this.partial + this.decoder.write(d);
     this.partial = "";
     // an answer cut in two: wait for the rest
-    const open = s.match(/\x1b\](?:(?!\x07|\x1b\\)[\s\S]){0,60}$/);
+    const open = s.match(/\x1b\](?:(?!\x07|\x1b\\)[\s\S]){0,60}$|\x1b\[<[\d;]*$/);
     if (open) {
       this.partial = open[0];
       s = s.slice(0, -open[0].length);
@@ -275,13 +295,181 @@ export class Tui {
         this.focused = f === "I";
         return "";
       })
-      .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_m, b) => {
-        const button = Number(b);
-        if (button === 64) this.scrollBy(3);
-        if (button === 65) this.scrollBy(-3);
+      .replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_m, b, x, y, end: string) => {
+        this.onMouse(Number(b), { x: Number(x) - 1, y: Number(y) - 1 }, end === "M");
         return "";
       });
     if (rest) this.keyStream.write(rest);
+  }
+
+  // ---------------------------------------------------------------- mouse
+
+  private onMouse(button: number, at: Point, down: boolean) {
+    if (button & 64) {
+      if ((button & 3) === 0) this.scrollBy(3);
+      if ((button & 3) === 1) this.scrollBy(-3);
+      return;
+    }
+    if (button & 3) return; // only the left button
+    if (button & 32) return this.dragTo(at);
+    if (down) return this.pressAt(at);
+    this.stopEdge();
+    if (this.press && this.selection) this.copySelection();
+    else if (this.press?.start?.area === "input") {
+      // a plain click sets the cursor; marking text leaves it where it is
+      this.cursor = this.press.start.a;
+      this.scheduleRender();
+    }
+    this.press = null;
+  }
+
+  private pressAt(at: Point) {
+    const c = this.clicks;
+    const again = c.x === at.x && c.y === at.y && Date.now() - c.time < 400;
+    this.clicks = { ...at, time: Date.now(), n: again ? (c.n % 3) + 1 : 1, cursor: again ? c.cursor : this.cursor };
+    this.selection = null;
+    this.hint = "";
+    const start = this.hit(at);
+    this.press = { at, start };
+    if (start?.area === "input") {
+      if (this.clicks.n > 1) {
+        this.cursor = this.clicks.cursor; // the first of these clicks was not meant for the cursor
+        this.selection = this.inputWord(start.a, this.clicks.n === 3);
+      }
+    } else if (start?.area === "text" && this.clicks.n > 1) {
+      const { line, row, col } = start.a;
+      const rows = this.transcript.rows(line, this.map.width, this.accent);
+      const word = this.clicks.n === 2 ? wordAt(rows[row] ?? "", col) : null;
+      if (this.clicks.n === 3) this.selection = { area: "text", a: { line, row: 0, col: 0 }, b: { line, row: rows.length - 1, col: this.map.width } };
+      else if (word) this.selection = { area: "text", a: { line, row, col: word[0] }, b: { line, row, col: word[1] } };
+    }
+    this.scheduleRender();
+  }
+
+  private dragTo(at: Point) {
+    const p = this.press;
+    if (!p?.start) return;
+    if (!this.selection && at.x === p.at.x && at.y === p.at.y) return;
+    this.extend(p.start, at);
+    this.stopEdge();
+    // at the upper or lower edge of the conversation: scroll on
+    const by = p.start.area !== "text" ? 0 : at.y <= 0 ? 2 : at.y >= this.map.height && this.scroll ? -2 : 0;
+    if (by) {
+      this.edgeTimer = setInterval(() => {
+        this.scrollBy(by);
+        this.render();
+        this.extend(p.start!, at);
+      }, 60);
+    }
+  }
+
+  private stopEdge() {
+    if (this.edgeTimer) clearInterval(this.edgeTimer);
+    this.edgeTimer = null;
+  }
+
+  /** Stretch the selection from where it began to the mouse; it stays in the area it began in. */
+  private extend(start: Selection, at: Point) {
+    if (start.area === "text") {
+      const rows = this.map.rows;
+      const y = Math.max(0, Math.min(at.y, this.map.height - 1));
+      const spot = rows[y] ?? rows.find(Boolean);
+      if (spot) this.selection = { ...start, b: { ...spot, col: at.y >= this.map.height ? this.map.width : rows[y] ? Math.min(at.x, this.map.width - 1) : 0 } };
+    } else if (start.area === "input") this.selection = { ...start, b: this.inputOffset(at) };
+    else this.selection = { ...start, b: { x: Math.max(start.left, Math.min(at.x, start.right)), y: Math.max(0, Math.min(at.y, this.rows - 1)) } };
+    this.scheduleRender();
+  }
+
+  /** What is under the mouse, as an empty selection. */
+  private hit(at: Point): Selection | null {
+    const m = this.map;
+    if (at.y < m.height && at.x < m.width && !this.menu && !this.transcript.empty) {
+      const spot = m.rows[at.y];
+      const a = { ...(spot ?? { line: 0, row: 0 }), col: spot ? at.x : 0 };
+      return { area: "text", a, b: a };
+    }
+    if (at.y >= m.inputY && at.y < m.inputY + m.inputRows && at.x < m.width) {
+      if (this.pendingAsk?.secret) return null;
+      const a = this.inputOffset(at);
+      return { area: "input", a, b: a };
+    }
+    const side = at.x >= m.width;
+    return { area: "screen", a: at, b: at, left: side ? m.width + 1 : 0, right: (side ? this.cols : m.width) - 1 };
+  }
+
+  /** Position in the input text under the mouse. */
+  private inputOffset(at: Point): number {
+    const m = this.map;
+    const { rows, starts } = this.inputLayout();
+    const n = Math.max(0, Math.min(rows.length - 1, m.inputTop + at.y - m.inputY));
+    if (at.y < m.inputY && n === 0) return 0;
+    if (at.y >= m.inputY + m.inputRows) return this.input.length;
+    return starts[n]! + indexAt(rows[n]!, Math.max(0, at.x - 4));
+  }
+
+  private inputWord(at: number, all: boolean): Selection | null {
+    if (all) return this.input ? { area: "input", a: 0, b: this.input.length - 1 } : null;
+    const isWord = (i: number) => /[^\s]/.test(this.input[i] ?? " ");
+    if (!isWord(at)) return null;
+    let [a, b] = [at, at];
+    while (isWord(a - 1)) a--;
+    while (isWord(b + 1)) b++;
+    return { area: "input", a, b };
+  }
+
+  private inputRange(s: Extract<Selection, { area: "input" }>): [number, number] {
+    const end = Math.max(s.a, s.b);
+    return [Math.min(s.a, s.b), end + (this.input.slice(end).match(/^[\s\S]\ufe0f?/u)?.[0].length ?? 0)];
+  }
+
+  private selectedText(): string {
+    const s = this.selection;
+    if (!s) return "";
+    if (s.area === "input") return this.expand(this.input.slice(...this.inputRange(s)));
+    if (s.area === "text") {
+      const [a, b] = order(s.a, s.b) <= 0 ? [s.a, s.b] : [s.b, s.a];
+      return this.transcript.selected(a, b, this.map.width, this.accent);
+    }
+    const [a, b] = this.screenRange(s);
+    const rows = this.prevFrame.slice(a.y, b.y + 1).map((r) => {
+      const [main, side] = r.split("\0").map(stripAnsi) as [string, string];
+      return padTo(main, this.map.width) + side;
+    });
+    return tidy(rows.map((r, i) => cut(r, i ? s.left : a.x, i === rows.length - 1 ? b.x : s.right)));
+  }
+
+  private screenRange(s: Extract<Selection, { area: "screen" }>): [Point, Point] {
+    return s.a.y - s.b.y || s.a.x - s.b.x ? (s.a.y < s.b.y || (s.a.y === s.b.y && s.a.x < s.b.x) ? [s.a, s.b] : [s.b, s.a]) : [s.a, s.b];
+  }
+
+  /** one after the other: a triple click copies twice, and the last one has to win */
+  private copying: Promise<void> = Promise.resolve();
+
+  private copySelection() {
+    const text = this.selectedText();
+    if (text.trim()) this.copying = this.copying.then(() => this.copy(text));
+  }
+
+  private async copy(text: string) {
+    const lines = text.split("\n").length;
+    const ok = await toClipboard(text);
+    const note = (this.hint = !ok ? tr`Zwischenablage nicht verfügbar` : lines > 1 ? tr`✓ ${lines} Zeilen kopiert` : tr`✓ kopiert`);
+    this.scheduleRender();
+    setTimeout(() => {
+      if (this.hint === note) this.hint = "";
+      this.scheduleRender();
+    }, 2000).unref();
+  }
+
+  /** Mark the selected part of a row of the conversation. */
+  private markSelected(row: string, spot: Spot | undefined): string {
+    const s = this.selection;
+    if (s?.area !== "text" || !spot) return row;
+    const [a, b] = order(s.a, s.b) <= 0 ? [s.a, s.b] : [s.b, s.a];
+    const at = (p: Spot) => spot.line - p.line || spot.row - p.row;
+    if (at(a) < 0 || at(b) > 0) return row;
+    const from = Math.max(this.transcript.margin(spot.line), at(a) === 0 ? a.col : 0);
+    return invert(row, from, Math.min(displayWidth(stripAnsi(row).trimEnd()) - 1, at(b) === 0 ? b.col : Infinity));
   }
 
   private redraw() {
@@ -299,6 +487,14 @@ export class Tui {
   }
 
   private onKey(str: string | undefined, key: Key) {
+    if (this.selection) {
+      const copy = key.ctrl && key.name === "c";
+      if (copy) this.copySelection();
+      this.selection = this.press = null;
+      this.stopEdge();
+      this.scheduleRender();
+      if (copy) return; // a habit from other programs: it must not abort or quit anything
+    }
     const pause = Date.now() - this.lastKeyAt;
     this.lastKeyAt = Date.now();
     if (this.pendingAsk && this.typingOn && !key.ctrl && key.name !== "escape") {
@@ -836,6 +1032,8 @@ export class Tui {
   private inputLayout() {
     const avail = Math.max(10, this.mainWidth - 6); // "│ › " … " │"
     const rows: string[] = [""];
+    /** position in the text where each row starts */
+    const starts = [0];
     let w = 0;
     let cursorRow = 0;
     let cursorCol = 0;
@@ -846,12 +1044,14 @@ export class Tui {
       i += ch.length;
       if (ch === "\n") {
         rows.push("");
+        starts.push(i);
         w = 0;
         continue;
       }
       const cw = displayWidth(ch);
       if (w + cw > avail) {
         rows.push("");
+        starts.push(i - ch.length);
         w = 0;
         if (i - ch.length === this.cursor) [cursorRow, cursorCol] = [rows.length - 1, 0];
       }
@@ -861,9 +1061,10 @@ export class Tui {
     if (this.cursor >= this.input.length) [cursorRow, cursorCol] = [rows.length - 1, w];
     if (cursorCol >= avail) {
       rows.push("");
+      starts.push(this.input.length);
       [cursorRow, cursorCol] = [rows.length - 1, 0];
     }
-    return { rows, cursorRow, cursorCol, avail };
+    return { rows, starts, cursorRow, cursorCol, avail };
   }
 
   private inputHeight() {
@@ -987,6 +1188,7 @@ export class Tui {
 
     // ---- transcript (or welcome screen)
     let view: string[];
+    let spots: (Spot | undefined)[] = [];
     if (this.transcript.empty) {
       view = this.welcome(mainW, vh);
       this.lastTotalRows = 0;
@@ -1007,10 +1209,17 @@ export class Tui {
       this.anchor = { line: bottom, width: mainW };
       const need = vh + this.scroll;
       const all: string[] = [];
-      for (let i = n - 1; i >= 0 && all.length < need; i--) all.unshift(...T.rows(i, mainW, this.accent));
+      const where: (Spot | undefined)[] = [];
+      for (let i = n - 1; i >= 0 && all.length < need; i--) {
+        const own = T.rows(i, mainW, this.accent);
+        all.unshift(...own);
+        where.unshift(...own.map((_, row) => ({ line: i, row, col: 0 })));
+      }
       const end = all.length - this.scroll;
       view = all.slice(Math.max(0, end - vh), end);
-      while (view.length < vh) view.unshift("");
+      spots = where.slice(Math.max(0, end - vh), end);
+      while (view.length < vh) view.unshift(""), spots.unshift(undefined);
+      if (this.selection?.area === "text") view = view.map((r, y) => this.markSelected(r, spots[y]));
       if (this.search && this.input) view = view.map((r) => markMatches(r, this.input));
     }
 
@@ -1082,6 +1291,12 @@ export class Tui {
             ? tr`${fg(theme.faint)}im Verlauf suchen …${FG0}`
           : `${fg(theme.faint)}${this.app.busy ? tr`eingreifen: kodo liest deine Nachricht nach dem laufenden Schritt` : tr`Nachricht an kodo …`}${FG0}`;
       }
+      const s = this.selection;
+      if (s?.area === "input" && this.input) {
+        const col = (offset: number) => displayWidth((layout.rows[idx] ?? "").slice(0, Math.max(0, offset - layout.starts[idx]!)));
+        const [from, to] = this.inputRange(s);
+        text = invert(text, col(from), col(to) - 1);
+      }
       main.push(border("│") + " " + (idx === 0 ? prompt : "  ") + padTo(truncate(text, layout.avail), layout.avail) + " " + border("│"));
     }
     // model and context are in the sidebar when it is open
@@ -1118,8 +1333,9 @@ export class Tui {
 
     // ---- compose with sidebar
     // too little height for everything: the input box at the bottom stays
-    const cut = Math.max(0, main.length - rows);
-    main.splice(0, cut);
+    const cut0 = Math.max(0, main.length - rows);
+    main.splice(0, cut0);
+    this.map = { height: Math.max(0, vh - cut0), width: mainW, rows: spots.slice(cut0), inputY: vh + panel.length + 1 + this.choiceRows - cut0, inputTop: top, inputRows: ih };
     const sidebar = this.sidebar ? this.sidebarLines(rows) : null;
     const base = baseCodes();
     // drawn in one go where the terminal supports it, so nothing flickers
@@ -1133,8 +1349,17 @@ export class Tui {
     // draw only rows that changed
     const frame: string[] = [];
     for (let r = 0; r < rows; r++) {
-      const line = truncate(main[r] ?? "", mainW);
-      const side = sidebar?.[r] ?? "";
+      let line = truncate(main[r] ?? "", mainW);
+      let side = sidebar?.[r] ?? "";
+      const s = this.selection;
+      if (s?.area === "screen") {
+        const [a, b] = this.screenRange(s);
+        if (r >= a.y && r <= b.y) {
+          const [from, to] = [r === a.y ? a.x : s.left, r === b.y ? b.x : s.right];
+          if (s.left) side = invert(side, from - mainW, to - mainW);
+          else line = invert(line, from, Math.min(to, displayWidth(stripAnsi(line).trimEnd()) - 1));
+        }
+      }
       frame.push(`${line}\0${side}`);
       if (this.prevFrame[r] === frame[r]) continue;
       const at = (col: number) => `${ESC}${r + 1};${col}H`;
@@ -1146,7 +1371,7 @@ export class Tui {
       if (side) buf += `${at(mainW + 1)}${base}${paint(side)}${ESC}0m`;
     }
     this.prevFrame = frame;
-    const cursorY = Math.max(1, vh + panel.length + 2 + this.choiceRows + (layout.cursorRow - top) - cut);
+    const cursorY = Math.max(1, vh + panel.length + 2 + this.choiceRows + (layout.cursorRow - top) - cut0);
     const cursorX = 5 + layout.cursorCol;
     buf += `${ESC}${cursorY};${cursorX}H${ESC}?25h${ESC}?2026l`;
     process.stdout.write(buf);
@@ -1251,7 +1476,7 @@ function shortDir(dir: string): string {
 }
 
 function restoreTerminal() {
-  process.stdout.write(`${ESC}?1004l${ESC}?1000l${ESC}?1006l${ESC}?2004l${ESC}0m${ESC}?25h${ESC}?7h${ESC}?1049l`);
+  process.stdout.write(`${ESC}?1004l${ESC}?1002l${ESC}?1006l${ESC}?2004l${ESC}0m${ESC}?25h${ESC}?7h${ESC}?1049l`);
 }
 
 function prevCharLen(s: string, i: number) {

@@ -174,6 +174,6 @@ Danach mit zwei, drei Kollegen beginnen und erst dann breiter verteilen.
 | Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
 | Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |
 | Anzeige ist durcheinander | Strg+L zeichnet neu |
-| Text lässt sich nicht markieren | Option-Taste gedrückt halten (je nach Terminal Fn) oder `/copy` nutzen |
+| Markierter Text landet nicht in der Zwischenablage | `/copy` nutzen, oder beim Markieren die Option-Taste (je nach Terminal Fn) halten und normal kopieren |
 
 Mehr zu allen Funktionen steht in der [README](README.md).

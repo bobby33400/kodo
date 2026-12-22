@@ -3,6 +3,7 @@ import type { Section, Sink } from "./ui.ts";
 import { blockText, renderBlock, type Block, type ResultView } from "./blocks.ts";
 import { expandTabs, padTo, stripAnsi, updateSgr, wrapAnsi } from "./text.ts";
 import { theme } from "./ui.ts";
+import { cut, indexAt, trimBlank, type Spot } from "./select.ts";
 
 const MARK = "\u0001";
 const fg = (n: number) => `\x1b[38;5;${n}m`;
@@ -146,6 +147,60 @@ export class Transcript implements Sink {
       this.cache.set(key, rows);
     }
     return rows;
+  }
+
+  /** columns in front of the text: indent, bar */
+  margin(i: number): number {
+    const b = this.blockAt(i);
+    if (b) return b.type === "flow" ? 0 : 2;
+    return { user: 3, thinking: 4, assistant: 2, tool: 2, plain: 0 }[this.kinds[i]!];
+  }
+
+  /**
+   * Text between two places as it was written: without bars and margins, and
+   * lines that were only wrapped to fit the window are whole again.
+   */
+  selected(a: Spot, b: Spot, width: number, accent: number): string {
+    const out: string[] = [];
+    for (let i = a.line; i <= Math.min(b.line, this.lines.length - 1); i++) {
+      const rows = this.rows(i, width, accent).map(stripAnsi);
+      const last = rows.length - 1;
+      const [r0, c0] = i === a.line ? [Math.min(a.row, last), a.col] : [0, 0];
+      const [r1, c1] = i === b.line ? [Math.min(b.row, last), b.col] : [last, Infinity];
+      const margin = this.margin(i);
+      const block = this.blockAt(i);
+      if (block?.type === "table" && a.line < i && i < b.line) {
+        out.push(...block.lines); // a whole table: as Markdown
+        continue;
+      }
+      const shown = () => rows.slice(r0, r1 + 1).map((r, k) => cut(r, Math.max(margin, k === 0 ? c0 : 0), k === r1 - r0 ? c1 : Infinity).trimEnd());
+      if (block) {
+        out.push(...shown());
+        continue;
+      }
+      const source = stripAnsi(this.lines[i]!);
+      const code = this.kinds[i] === "assistant";
+      // the frame of a code block is decoration
+      if (code && a.line !== b.line && /^(┌─( \S+ )?|└─)$/.test(source)) continue;
+      // where each row's text stands in the original line
+      let pos = 0;
+      const parts = rows.map((r, n) => {
+        const body = r.slice(margin).trimEnd();
+        const lead = n ? body.match(/^(?:\s*│(?= ))?\s*/)![0].length : 0;
+        const at = source.indexOf(body.slice(lead), pos);
+        pos = at + body.length - lead;
+        return { start: margin + lead, at, length: body.length - lead };
+      });
+      if (parts.some((p) => p.at < 0)) {
+        out.push(...shown());
+        continue;
+      }
+      const offset = (n: number, index: number) => parts[n]!.at + Math.max(0, Math.min(parts[n]!.length, index - parts[n]!.start));
+      const from = offset(r0, indexAt(rows[r0]!, c0));
+      const to = c1 === Infinity ? offset(r1, Infinity) : offset(r1, indexAt(rows[r1]!, c1 + 1));
+      out.push(source.slice(code && source.startsWith("│ ") ? Math.max(2, from) : from, to));
+    }
+    return trimBlank(out.join("\n")).replaceAll("\u00a0", " ");
   }
 
   /** first lines of the user's own messages */
