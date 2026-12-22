@@ -1,3 +1,4 @@
+/** What every provider has to offer, so the rest of kodo does not depend on which one is used. */
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam } from "../session.ts";
 

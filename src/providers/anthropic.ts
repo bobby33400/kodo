@@ -1,3 +1,4 @@
+/** Claude through Anthropic's own interface: streaming, thinking, prompt caching. */
 import { tr } from "../i18n.ts";
 import Anthropic from "@anthropic-ai/sdk";
 import { directFetch } from "../policy.ts";
@@ -40,6 +41,7 @@ export class AnthropicProvider implements Provider {
     return this.opts.baseURL ?? process.env.ANTHROPIC_BASE_URL ?? "https://api.anthropic.com";
   }
 
+  /** Send the conversation and pass the answer on while it arrives. */
   async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion> {
     const stream = this.client.beta.messages.stream(
       {

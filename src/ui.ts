@@ -1,3 +1,8 @@
+/**
+ * Everything that prints. Output goes to a "sink": the terminal, or the
+ * transcript of the full-screen interface. The rest of kodo only calls out(),
+ * toolLine() and so on, and does not know which one it is.
+ */
 import { tr } from "./i18n.ts";
 import { fmtBytes, purposeText, shortEndpoint, type FlowRecord } from "./dataflow.ts";
 import { clean } from "./safety.ts";

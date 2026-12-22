@@ -53,6 +53,7 @@ export class Highlighter {
     this.lang = LANGS[languageOf(language)];
   }
 
+  /** Color one line. Lines have to come in order: strings and comments can span several. */
   line(text: string): string {
     const L = this.lang;
     if (!L || text.length > 2000) return text;

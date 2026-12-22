@@ -73,6 +73,7 @@ function resultRows(r: ResultView, width: number, open: boolean): string[] {
 
 const isBad = (r: ResultView) => /^(exit [1-9]|Timeout)/.test(r.summary);
 
+/** Rows of a block at the given width; `expanded` shows what is hidden otherwise (Ctrl+O). */
 export function renderBlock(b: Block, width: number, expanded: boolean): string[] {
   const open = expanded || (b.type !== "table" && !!b.open);
   switch (b.type) {

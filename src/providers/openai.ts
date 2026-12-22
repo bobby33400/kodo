@@ -1,3 +1,8 @@
+/**
+ * OpenAI and every server with the same interface (company servers, Ollama …).
+ * Such servers differ in detail, so unknown settings are left out step by step
+ * instead of failing. Translates between Anthropic's message format and theirs.
+ */
 import { tr } from "../i18n.ts";
 import OpenAI from "openai";
 import { directFetch } from "../policy.ts";
@@ -51,6 +56,10 @@ export class OpenAIProvider implements Provider {
     this.client = new OpenAI({ apiKey, baseURL, fetch: opts.fetch ?? directFetch });
   }
 
+  /**
+   * Send the conversation and pass the answer on while it arrives. Collects tool
+   * calls, which come in pieces, and returns everything in Anthropic's format.
+   */
   async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion> {
     const tools: ChatTool[] = args.tools.map((t) => ({
       type: "function",

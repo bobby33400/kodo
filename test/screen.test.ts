@@ -26,7 +26,7 @@ function draw(tui: any, cols: number, rows: number): string {
 
 /** The rows on screen; the sidebar is written on its own and put behind its row again. */
 function rowsOf(tui: any): string[] {
-  return tui.prevFrame.map((r: string) => stripAnsi(r.replace("\0", "")));
+  return tui.terminal.shown.map((r: string) => stripAnsi(r.replace("\0", "")));
 }
 
 function filled() {
@@ -48,7 +48,7 @@ function filled() {
 
 const states: Record<string, (tui: any) => void> = {
   idle: () => {},
-  scrolled: (t) => (t.scroll = 25),
+  scrolled: (t) => (t.conversation.scroll = 25),
   typing: (t) => t.setInput("ein langer angefangener Text, der über mehrere Zeilen geht ".repeat(4)),
   question: (t) => void t.ask({ label: "Eine ziemlich lange Frage an dich, die nicht passt?", options: [{ key: "j", text: "Ja" }, { key: "i", text: "Immer, auch wenn der Text sehr lang wird" }, { key: "n", text: "Nein" }], other: "oder tippen" }),
   waiting: (t) => t.queue.push("a", "b"),
@@ -93,11 +93,11 @@ test("a full row is never followed by an erase, and a resize empties the screen 
 test("scrolled up, the same text stays in view when the width changes", () => {
   const tui = filled();
   draw(tui, 100, 24);
-  tui.scroll = 40;
+  tui.conversation.scroll = 40;
   draw(tui, 100, 24);
-  const line = tui.anchor.line;
+  const line = tui.conversation.anchor.line;
   for (const cols of [60, 130, 45, 100]) {
     draw(tui, cols, 24);
-    assert.ok(Math.abs(tui.anchor.line - line) <= 1, `${cols}: ${tui.anchor.line} statt ${line}`);
+    assert.ok(Math.abs(tui.conversation.anchor.line - line) <= 1, `${cols}: ${tui.conversation.anchor.line} statt ${line}`);
   }
 });

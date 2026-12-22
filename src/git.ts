@@ -62,6 +62,7 @@ export class Checkpoint {
     this.tree = tree;
   }
 
+  /** Remember the current state of all files. null = not a Git project, or Git refused. */
   static async create(root: string): Promise<Checkpoint | null> {
     if (!(await isGitRepo(root))) return null;
     const tmp = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-cp-"));

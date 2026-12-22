@@ -77,6 +77,7 @@ function fragments(command: string): string[] {
   return [...list, squash(command)];
 }
 
+/** What the rules say about a command. "deny" wins; "allow" only if every part of the command is allowed. */
 export function judge(command: string, rules: PermissionRules): Verdict {
   const parts = fragments(command);
   for (const rule of rules.deny) {

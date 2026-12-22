@@ -31,6 +31,7 @@ export class Transcript implements Sink {
     return this.lines.length === 1 && this.lines[0] === "";
   }
 
+  /** Add text at the end. Only colors survive: other control codes could move the cursor or hide text. */
   write(s: string) {
     // only colors are meaningful here; drop titles, links, cursor movement and other control characters
     s = expandTabs(
@@ -89,6 +90,7 @@ export class Transcript implements Sink {
     return i;
   }
 
+  /** Add something that is laid out when drawn, with the right distance to what is above. */
   block(b: Block) {
     if (!this.currentEmpty) this.write("\n");
     this.sgr = "";

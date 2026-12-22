@@ -1,3 +1,8 @@
+/**
+ * Settings of the user (~/.kodo/config.json) and the project (kodo.json). A
+ * project may only suggest harmless things: a cloned repository must not be
+ * able to redirect code to another server or allow itself commands.
+ */
 import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -68,6 +73,7 @@ export function configPaths(root: string): string[] {
   return [nodePath.join(kodoHome(), "config.json"), nodePath.join(root, "kodo.json")];
 }
 
+/** Content of a settings file, null if there is none. Broken files are an error, not ignored. */
 async function readJson(path: string): Promise<KodoConfig | null> {
   let text: string;
   try {
@@ -158,6 +164,7 @@ function resolveSecret(id: string, value: string | undefined): string | undefine
   return v;
 }
 
+/** Provider from the settings with its key looked up, null if it is not defined there. */
 export function customProvider(cfg: KodoConfig, id: string): ResolvedCustomProvider | null {
   const p = cfg.provider?.[id];
   if (!p) return null;

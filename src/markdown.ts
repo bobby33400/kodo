@@ -97,6 +97,7 @@ export class MarkdownStream {
     this.write((rows > 1 ? `${ESC}${rows - 1}A` : "") + `\r${ESC}J`);
   }
 
+  /** A line is complete: replace the raw text on screen with the formatted one. */
   private endLine(newline: boolean) {
     if (this.logical) return this.endLineLogical(newline);
     const line = this.partial;
@@ -138,6 +139,7 @@ export class MarkdownStream {
     }
   }
 
+  /** The table is complete: replace its raw rows with the aligned table. */
   private flushTable() {
     if (this.logical) {
       // kept as a block, so it is laid out again when the window changes
@@ -154,6 +156,7 @@ export class MarkdownStream {
     this.tableScreenRows = 0;
   }
 
+  /** Format one line: heading, list, quote, code or plain text. */
   private renderLine(line: string): string {
     const fence = line.match(/^\s*(```|~~~)\s*([\w+#.-]*)/);
     if (fence) {

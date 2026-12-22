@@ -46,6 +46,10 @@ export function fmtBytes(n: number): string {
   return `${dot((n / 1024 / 1024).toFixed(1))} MB`;
 }
 
+/**
+ * Describe a request before it is sent: what in it is new for this destination, by name and size.
+ * `parts` are the new pieces; the caller remembers them once the request has arrived.
+ */
 export function describeFlow(args: {
   purpose: FlowRecord["purpose"];
   who?: string;
@@ -150,6 +154,7 @@ function textItems(text: string): FlowItem[] {
   return items;
 }
 
+/** What a tool result contains, in words for the user. */
 function toolResultLabel(call: { name: string; input: Record<string, unknown> } | undefined): string {
   if (!call) return tr`Tool-Ergebnis`;
   const i = call.input;

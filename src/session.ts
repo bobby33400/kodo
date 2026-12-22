@@ -1,3 +1,4 @@
+/** A conversation and storing it on disk. Storing is off unless the user turned it on and the admin allows it. */
 import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -46,6 +47,7 @@ export async function loadSession(id: string): Promise<Session> {
   return JSON.parse(await fs.readFile(nodePath.join(DIR, `${id}.json`), "utf8"));
 }
 
+/** Stored sessions of a project, latest first. */
 export async function listSessions(root?: string): Promise<Session[]> {
   if (!storage.sessions) return [];
   let files: string[] = [];

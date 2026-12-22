@@ -11,6 +11,10 @@ export interface DiffLine {
   no: number;
 }
 
+/**
+ * Compare two texts line by line, with `context` unchanged lines around each change.
+ * Very large changes are shown as removed and added instead of searching for common lines.
+ */
 export function diffLines(before: string, after: string, context = 3): DiffLine[] {
   const split = (s: string) => (s === "" ? [] : s.replace(/\n$/, "").split("\n"));
   const a = split(before);

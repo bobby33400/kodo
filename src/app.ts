@@ -1,3 +1,8 @@
+/**
+ * One interactive session, independent of how it is shown: sending messages,
+ * "/" commands, "!" shell commands, aborting, attachments. Both the full-screen
+ * and the line-by-line interface drive this class.
+ */
 import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -120,6 +125,7 @@ export class App {
     return this.send(input);
   }
 
+  /** Run a "/" command. Command files may have been added since the start, so unknown names are looked up again. */
   async command(input: string) {
     const [name, ...rest] = input.slice(1).split(/\s+/);
     let cmd = findCommand(name!, this.ctx.custom);
@@ -241,6 +247,7 @@ export class App {
     out(c.gray(tr`[${status}]${r.background ? tr` · Hintergrundprozess läuft, bis kodo endet` : ""} · Ausgabe geht mit deiner nächsten Nachricht an das Modell\n\n`));
   }
 
+  /** /compact, with messages for the user. */
   async compact() {
     const signal = this.begin();
     try {

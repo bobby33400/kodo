@@ -203,7 +203,7 @@ test("/clear empties conversation, screen, waiting shell output and remembered a
   const last = JSON.stringify((a.provider as any).seen.at(-1).messages);
   assert.doesNotMatch(last, /alte|ALTE/);
   assert.match(last, /neu/);
-  assert.equal((a as any).alwaysAllow.size, 0);
+  assert.equal((a as any).approvals.remembered.size, 0);
   assert.deepEqual((await a.undo()).restored, ["a.txt"]); // file changes can still be undone
   setSink(old);
   assert.equal(x.suggestions("/cl")!.items[0]!.value, "/clear");

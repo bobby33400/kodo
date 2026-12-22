@@ -25,6 +25,10 @@ function killGroup(pid: number) {
   }
 }
 
+/**
+ * Run a command with bash and collect its output. Never throws: failure, timeout and abort are in the result.
+ * Returns when the shell ends, even if something it started in the background goes on.
+ */
 export function runCommand(
   command: string,
   opts: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; timeoutMs?: number; onData?: (s: string) => void },

@@ -1,3 +1,4 @@
+/** The suggestion menu of the line-by-line interface, drawn below the input line. The types are used by both interfaces. */
 import { tr } from "./i18n.ts";
 import { cursorTo } from "node:readline";
 import type { Interface } from "node:readline";
@@ -112,6 +113,7 @@ export class InlineMenu {
     }
   }
 
+  /** Put the selected suggestion into the input line; Enter may send it right away. */
   private accept(viaEnter: boolean, original: TtyWrite) {
     const item = this.items[this.selected]!;
     const before = this.rl.line.slice(0, this.from);
@@ -156,6 +158,7 @@ export class InlineMenu {
     this.render();
   }
 
+  /** Draw the list below the input line and move the cursor back. */
   private render() {
     if (!this.open) return this.clear();
     const cols = process.stdout.columns || 80;

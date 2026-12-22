@@ -1,3 +1,8 @@
+/**
+ * Entry point: reads the command line, loads policy and settings, and starts
+ * one of three things – a single run ("kodo run"), the full-screen interface,
+ * or the line-by-line one (--classic).
+ */
 import { setLanguage, tr } from "./i18n.ts";
 import readline from "node:readline/promises";
 import { clearLine, cursorTo } from "node:readline";
@@ -61,6 +66,7 @@ let activeProvider: Provider | null = null;
 // end background processes and restore the terminal when kodo is closed from outside
 for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, () => process.exit(1));
 
+/** Order matters: the policy comes first, so nothing is read or sent that the admin does not allow. */
 async function main() {
   const prefs = loadPrefs();
   setTheme(prefs.theme ?? "auto");

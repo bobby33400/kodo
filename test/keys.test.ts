@@ -13,8 +13,8 @@ function box(app: object = {}) {
     scheduleRender(): void;
     updateMenu(): void;
     process(text: string): Promise<void>;
-    input: string;
-    saved: string;
+    input: { text: string };
+    setAside: string;
   };
   tui.scheduleRender = () => {};
   tui.updateMenu = () => {};
@@ -28,10 +28,10 @@ test("an API key typed right after the previous answer never ends up in the mess
   type("x"); // a key was pressed a moment ago
   const answer = tui.ask({ label: "Key", kind: "input", secret: true, options: [], other: "" });
   type("sk-test");
-  assert.equal(tui.saved, "x");
+  assert.equal(tui.setAside, "x");
   press("return");
   assert.equal(await answer, "sk-test");
-  assert.equal(tui.input, "x");
+  assert.equal(tui.input.text, "x");
 });
 
 test("a sentence still being typed cannot answer the agent's question", async () => {
@@ -39,8 +39,8 @@ test("a sentence still being typed cannot answer the agent's question", async ()
   type("ja");
   void tui.ask({ label: "Erlauben?", options: [{ key: "j", text: "Ja" }], other: "" });
   type("j");
-  assert.equal(tui.input, "");
-  assert.equal(tui.saved, "jaj");
+  assert.equal(tui.input.text, "");
+  assert.equal(tui.setAside, "jaj");
 });
 
 test("filtered choices: the selected entry counts, an exact name is preselected", async () => {

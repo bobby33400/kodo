@@ -32,7 +32,6 @@ class Screen {
     this.rows = rows;
     this.tui = new Tui(new App(agent(root, []), root, {}), []);
     this.tui.scheduleRender = () => {};
-    this.tui.mouse = true;
   }
   write(kind: "user" | "answer", text: string) {
     const before = getSink();
@@ -60,7 +59,7 @@ class Screen {
   }
   /** screen rows as text */
   async view(): Promise<string[]> {
-    return this.size(() => (this.tui.render(), this.tui.prevFrame.map((r: string) => stripAnsi(r.split("\0")[0]!.padEnd(0)))));
+    return this.size(() => (this.tui.render(), this.tui.terminal.shown.map((r: string) => stripAnsi(r.split("\0")[0]!.padEnd(0)))));
   }
   mouse(code: number, x: number, y: number, end = "M") {
     this.tui.handleData(Buffer.from(`\x1b[<${code};${x + 1};${y + 1}${end}`));
@@ -80,17 +79,17 @@ class Screen {
       this.mouse(32, b.x, b.y);
       this.tui.render();
       this.mouse(0, b.x, b.y, "m");
-      await this.tui.copying;
+      await this.tui.mouse.copying;
     });
     return clip();
   }
   async click(p: { x: number; y: number }, n: number): Promise<string> {
-    this.tui.clicks.n = this.tui.clicks.time = 0; // a pause since the last click
+    this.tui.mouse.clicks.n = this.tui.mouse.clicks.time = 0; // a pause since the last click
     await fs.rm(`${bin}/clip`, { force: true });
     await this.size(async () => {
       this.tui.render();
       for (let i = 0; i < n; i++) this.mouse(0, p.x, p.y), this.mouse(0, p.x, p.y, "m");
-      await this.tui.copying;
+      await this.tui.mouse.copying;
     });
     return clip();
   }
@@ -163,11 +162,11 @@ test("input box: marking copies what was typed, a click sets the cursor", async 
   assert.equal(await s.drag(w, { x: w.end, y: w.y }), "ich");
   assert.equal(await s.click(w, 2), "ich");
   assert.equal(await s.click(w, 3), typed);
-  assert.equal(s.tui.cursor, typed.length); // still where the user was typing
+  assert.equal(s.tui.input.cursor, typed.length); // still where the user was typing
   await s.click(w, 1);
-  assert.equal(s.tui.cursor, typed.indexOf("ich"));
+  assert.equal(s.tui.input.cursor, typed.indexOf("ich"));
   // long pastes are copied in full, keys never
-  s.tui.setInput(s.tui.collapse("x\n".repeat(30)));
+  s.tui.setInput(s.tui.input.collapse("x\n".repeat(30)));
   const e = await s.find("[Einf");
   assert.equal(await s.drag(e, { x: 38, y: e.y }), "x\n".repeat(30));
   void s.tui.ask({ label: "Key", kind: "input", secret: true, options: [], other: "" });
@@ -190,17 +189,17 @@ test("marked while dragging; after copying the mark goes and a tick appears", as
   const s = new Screen(60).write("answer", "eins zwei drei");
   s.tui.app.agent.messages.push({ role: "user", content: "x" });
   const z = await s.find("zwei");
-  const row = () => s.tui.prevFrame.find((r: string) => r.includes("eins"));
+  const row = () => s.tui.terminal.shown.find((r: string) => r.includes("eins"));
   s.mouse(0, z.x, z.y);
   s.mouse(32, z.end, z.y);
   await s.view();
   assert.match(row(), /eins \x1b\[7mzwei\x1b\[27m drei/);
   s.mouse(0, z.end, z.y, "m");
-  await s.tui.copying;
+  await s.tui.mouse.copying;
   assert.equal(await clip(), "zwei");
   assert.match((await s.view()).at(-1)!, /^ ✓ (Kopiert|Copied)/);
   assert.doesNotMatch(row(), /\x1b\[7m/);
-  assert.equal(s.tui.selection, null);
+  assert.equal(s.tui.mouse.selection, null);
   // Ctrl+C out of habit does nothing, the next one works as always
   s.tui.onKey("\x03", { ctrl: true, name: "c" });
   assert.equal(s.tui.quitArmed, 0);
@@ -211,8 +210,8 @@ test("marked while dragging; after copying the mark goes and a tick appears", as
   await s.view();
   s.mouse(0, z.x, z.y), s.mouse(32, z.end, z.y), s.mouse(0, z.end, z.y, "m");
   s.mouse(0, z.x - 5, z.y), s.mouse(32, z.x, z.y);
-  await s.tui.copying;
-  assert.ok(s.tui.selection);
+  await s.tui.mouse.copying;
+  assert.ok(s.tui.mouse.selection);
 });
 
 test("scrolling: the selection stays with its text and grows past the edge", async () => {
@@ -224,13 +223,13 @@ test("scrolling: the selection stays with its text and grows past the edge", asy
     s.mouse(32, 2, 0);
     await new Promise((r) => setTimeout(r, 260)); // held at the upper edge
     s.mouse(0, 2, 0, "m");
-    await s.tui.copying;
+    await s.tui.mouse.copying;
   });
   const lines = (await clip()).split("\n").filter(Boolean);
   assert.equal(lines.at(-1), "Zeile 40.");
   assert.ok(lines.length > 12, `${lines.length}`);
-  assert.equal(s.tui.edgeTimer, null);
-  assert.ok(s.tui.scroll > 0);
+  assert.equal(s.tui.mouse.edgeTimer, null);
+  assert.ok(s.tui.conversation.scroll > 0);
 });
 
 test("mouse reports cut in two never end up as text; the wheel still scrolls", () => {
@@ -239,9 +238,9 @@ test("mouse reports cut in two never end up as text; the wheel still scrolls", (
   s.tui.keyStream.on("data", (d: Buffer) => typed.push(d.toString()));
   s.tui.handleData(Buffer.from("a\x1b[<32;1"));
   s.tui.handleData(Buffer.from("0;5Mb"));
-  s.tui.lastTotalRows = 500;
+  s.tui.conversation.total = 500;
   s.mouse(64, 3, 3);
-  assert.equal(s.tui.scroll, 3);
+  assert.equal(s.tui.conversation.scroll, 3);
   assert.equal(typed.join(""), "ab");
 });
 
@@ -251,6 +250,7 @@ test("helpers", () => {
   assert.equal(invert("\x1b[31mab\x1b[0mcd", 1, 2), "\x1b[31ma\x1b[7mb\x1b[0m\x1b[7mc\x1b[27md");
   assert.deepEqual(wordAt("so (src/ä.ts), ja", 6), [4, 11]);
   assert.equal(wordAt("a b", 1), null);
+  assert.equal(tidy([]), "");
   assert.equal(tidy(["  eins ", "    zwei", "      drei", "  "]), "eins\nzwei\n  drei");
 });
 

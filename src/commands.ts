@@ -1,3 +1,10 @@
+/**
+ * All "/" commands. Each entry of COMMANDS has a name, a description, an
+ * optional argument with suggestions, and what it does. Commands and skills
+ * from Markdown files are added at runtime (loadCustomCommands).
+ *
+ * A new command also has to be put into a topic of /help, see topics().
+ */
 import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
@@ -17,7 +24,7 @@ import { runSetup } from "./setup.ts";
 import { toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
-import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agents.ts";
+import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agent/subagent-files.ts";
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -581,6 +588,7 @@ export function codeBlocks(text: string): { lang: string; text: string }[] {
   }));
 }
 
+/** /rewind: choose an earlier message, optionally undo files, and put its text into the input box. */
 async function runRewind(ctx: CommandContext) {
   const { agent } = ctx;
   if (!agent.opts.ask) return;
@@ -607,6 +615,7 @@ async function runRewind(ctx: CommandContext) {
   ctx.editInput(turn.text);
 }
 
+/** /agents: list, create, turn on and off. */
 async function runAgents(ctx: CommandContext, arg: string) {
   const [what, name] = arg.split(/\s+/);
   if (what === "on" || what === "off") {
@@ -632,6 +641,7 @@ async function runAgents(ctx: CommandContext, arg: string) {
   out(c.gray(tr`\nkodo setzt sie bei Bedarf selbst ein, oder du sagst es, z. B. "Lass review meine Änderungen prüfen". Sie lesen nur und kosten eigene Tokens.\n`));
 }
 
+/** /skills: list, create, and whether skills of Claude Code are loaded. */
 async function runSkills(ctx: CommandContext, arg: string) {
   const [what, value] = arg.split(/\s+/);
   if (what === "claude" && (value === "on" || value === "off")) {
@@ -662,6 +672,7 @@ async function runSkills(ctx: CommandContext, arg: string) {
 
 const commitPrompt = () => tr`Schreibe eine Commit-Nachricht für den folgenden Diff. Erste Zeile höchstens 72 Zeichen, im Imperativ, ohne Punkt am Ende. Danach nur wenn nötig eine Leerzeile und kurze Stichpunkte zum Warum. Richte dich in Sprache und Stil nach den letzten Commits. Antworte nur mit der Nachricht, ohne Anführungszeichen oder Code-Block.`;
 
+/** /commit: show what will be committed, let the model write the message if there is none, ask, commit. */
 async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) {
   if (!(await isGitRepo(ctx.root))) return void out(c.gray(tr`Kein Git-Projekt.\n`));
   const p = await pendingCommit(ctx.root);
@@ -705,6 +716,7 @@ async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) 
   out(c.green(`✓ ${await commit(ctx.root, p, message)}\n`));
 }
 
+/** Colors for the output of "git diff". */
 function colorDiff(text: string): string {
   return (
     clean(text)
@@ -810,6 +822,7 @@ function columns(rows: [string, string][], w = columnWidth(rows)) {
   for (const [a, b] of rows) out(`  ${c.cyan(a.padEnd(w))}${HANG}${b}\n`);
 }
 
+/** /help: without argument an overview on one screen, otherwise a topic, a command, or everything. */
 function printHelp(ctx: CommandContext, arg: string) {
   const list = topics();
   const members = (t: (typeof list)[number]) => [...t.commands.map((n) => findCommand(n)!), ...(t.commands.includes("skills") ? ctx.custom : [])];
@@ -852,6 +865,7 @@ function printHelp(ctx: CommandContext, arg: string) {
   if (others.length) out(c.gray(tr`\n  Auch: ${others.map((a) => "/" + a).join(", ")}\n`));
 }
 
+/** The conversation as a Markdown document, for /export. */
 function toMarkdown(s: Session): string {
   let md = tr`# ${s.title || tr`kodo-Sitzung`}\n\n_Sitzung ${s.id} · ${s.model} · ${s.updatedAt.slice(0, 16).replace("T", " ")}_\n\n`;
   for (const m of s.messages as Array<{ role: string; content: unknown }>) {

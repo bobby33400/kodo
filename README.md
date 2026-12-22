@@ -322,6 +322,8 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 
 ## Aufbau
 
+Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (auf Englisch) in **[ARCHITECTURE.md](ARCHITECTURE.md)**.
+
 | Datei | Inhalt |
 |---|---|
 | `src/index.ts` | CLI-Optionen, Start der Oberfläche, `kodo run`, klassische Ansicht |
@@ -329,7 +331,7 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/select.ts` | Markieren und Kopieren mit der Maus |
 | `src/theme.ts`, `src/highlight.ts` | Farbschemata, Syntaxfarben |
 | `src/i18n.ts`, `src/en.ts` | Deutsch und Englisch: Texte stehen als tr`…` im Code, `en.ts` enthält die Übersetzung |
-| `src/tui.ts` | Vollbild-Oberfläche: Startbildschirm, Verlauf in Blöcken, Eingabefeld, Menü, Statusleiste, Seitenleiste |
+| `src/tui.ts`, `src/tui/` | Vollbild-Oberfläche: Zustand und Ablauf; im Ordner Tasten, Maus, Eingabefeld, Suche, Zeichnen |
 | `src/ui.ts` | Farbpalette, Logo und Ausgabe-Bausteine (Tool-Zeilen, Diffs) |
 | `src/app.ts` | Sitzungslogik für beide Oberflächen: senden, Befehle, `!`-Shell, Abbrechen |
 | `src/commands.ts` | alle `/`-Befehle mit Beschreibung und Vorschlägen |
@@ -343,13 +345,13 @@ Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (e
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
 | `src/skills.ts` | Skills finden, lesen, anlegen |
-| `src/agents.ts`, `src/subagent.ts` | Sub-Agenten: Definitionen und Ablauf |
+| `src/agent/subagents.ts`, `subagent-files.ts`, `subagent-loop.ts` | Sub-Agenten: starten, Definitionen, Ablauf |
 | `src/format.ts` | Formatierer finden |
 | `src/permissions.ts` | Befehlsregeln |
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |
 | `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |
-| `src/agent.ts` | Agent-Loop: Tool-Ausführung, Berechtigungen, Modi, Kosten |
+| `src/agent.ts`, `src/agent/` | Agent: Unterhaltung und Schleife; im Ordner Anfragen, Tool-Ausführung, Freigaben, `/undo`, Kosten |
 | `src/providers/` | `anthropic.ts`, `openai.ts` – Streaming + Übersetzung des Verlaufs; `resolve.ts` – Anbieterwahl; `types.ts` – gemeinsame Schnittstelle |
 | `src/tools.ts` | Tool-Definitionen (JSON-Schema + zod-Validierung) |
 | `src/session.ts` | Sitzungen speichern/laden |

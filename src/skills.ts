@@ -54,6 +54,7 @@ export function parseHeader(text: string): { fields: Record<string, string>; bod
   return { fields, body: src.slice(m[0].length).trim() };
 }
 
+/** All skills of the user and the project. Files that cannot be used are skipped. */
 export async function loadSkills(root: string): Promise<Skill[]> {
   const claude = loadPrefs().claudeSkills === true;
   // later folders win
@@ -108,6 +109,7 @@ ${list.map((s) => `- ${s.name}: ${s.description}`).join("\n")}
 </skills>`;
 }
 
+/** Other files in a skill's folder, without secret ones. */
 async function skillFiles(skill: Skill): Promise<string[]> {
   const files: string[] = [];
   const walk = async (dir: string) => {

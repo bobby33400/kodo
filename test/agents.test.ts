@@ -6,7 +6,7 @@ import nodePath from "node:path";
 import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen } from "./helpers.ts";
 import { Agent } from "../src/agent.ts";
 import { App } from "../src/app.ts";
-import { loadAgents } from "../src/agents.ts";
+import { loadAgents } from "../src/agent/subagent-files.ts";
 import { newSession } from "../src/session.ts";
 import { savePrefs } from "../src/prefs.ts";
 import { setLanguage } from "../src/i18n.ts";
@@ -56,6 +56,8 @@ test("a sub-agent works in its own context and only its report comes back", asyn
   // data flow: every request is listed, with what went out
   assert.deepEqual(a.flows.map((f) => [f.purpose, f.who]), [["Antwort", undefined], ["Agent", "explore"], ["Agent", "explore"], ["Antwort", undefined]]);
   assert.deepEqual(a.flows[1]!.items.map((i) => i.short ?? i.label), ["Systemprompt", "Auftrag"]);
+  assert.match(a.flows[0]!.items[0]!.label, /AGENTS\.md/);
+  assert.doesNotMatch(a.flows[1]!.items[0]!.label, /AGENTS\.md/); // explore does not get the rules, so the log must not say so
   assert.deepEqual(a.flows[2]!.items.map((i) => i.label).slice(0, 2), ["Dateiinhalt a.js", "Suchtreffer für /geheimnis/"]);
   assert.equal(a.flows[3]!.items[0]!.label, "Bericht von Agent explore");
 });

@@ -1,3 +1,4 @@
+/** "@" in a message: suggesting project files, and attaching files, folders, line ranges and pictures. */
 import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
@@ -14,6 +15,7 @@ export class ImageError extends Error {}
 
 export const imageType = (path: string) => IMAGE_TYPES[(path.split(".").at(-1) ?? "").toLowerCase() as keyof typeof IMAGE_TYPES];
 
+/** Read a picture and check that it is one. Throws ImageError with a message for the user. */
 export async function loadImage(path: string): Promise<ImageInput> {
   const buf = await fs.readFile(path);
   const name = path.split("/").at(-1)!;
@@ -40,6 +42,7 @@ export class FileIndex {
     this.root = root;
   }
 
+  /** Read the list of files again; calls while it is loading share the result. */
   refresh(): Promise<void> {
     if (this.loading) return this.loading;
     this.loading = (async () => {

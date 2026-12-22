@@ -1,3 +1,8 @@
+/**
+ * The tools the model can call. Each has a description for the model (spec), a
+ * schema that checks the input, and the code that runs. Whether a call is
+ * allowed is decided elsewhere: agent/run-tools.ts and agent/approvals.ts.
+ */
 import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
@@ -247,6 +252,7 @@ export async function* projectFiles(dir: string): AsyncGenerator<string> {
   }
 }
 
+// a file pattern such as "src/*.ts" as a regular expression; "**" also matches folders
 function globToRegExp(glob: string): RegExp {
   let re = "";
   for (let i = 0; i < glob.length; i++) {

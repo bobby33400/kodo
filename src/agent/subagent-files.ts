@@ -12,12 +12,12 @@
  *   ---
  *   Instructions
  */
-import { tr } from "./i18n.ts";
+import { tr } from "../i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { kodoHome } from "./config.ts";
-import { clean, relPath, resolveInside } from "./safety.ts";
-import { parseHeader } from "./skills.ts";
+import { kodoHome } from "../config.ts";
+import { clean, relPath, resolveInside } from "../safety.ts";
+import { parseHeader } from "../skills.ts";
 
 export interface SubAgent {
   name: string;
@@ -56,6 +56,7 @@ export function aboutAgent(a: SubAgent): string {
 
 export const agentOrigin = (a: SubAgent) => (a.origin === "project" ? tr`Projekt` : a.origin === "user" ? tr`eigener` : tr`eingebaut`);
 
+/** All sub-agents: built-in, the user's, the project's. Files that cannot be used are skipped. */
 export async function loadAgents(root: string): Promise<SubAgent[]> {
   const found = new Map(BUILT_IN.map((a) => [a.name, a]));
   for (const [dir, origin] of [[nodePath.join(kodoHome(), "agents"), "user"], [nodePath.join(root, ".kodo", "agents"), "project"]] as const) {
@@ -81,6 +82,9 @@ export async function loadAgents(root: string): Promise<SubAgent[]> {
 /** Text for the tool description, so the main agent knows whom it can send. */
 export const agentList = (agents: SubAgent[]) => agents.map((a) => `- ${a.name}: ${a.description}`).join("\n");
 
+/** Searching needs no project rules; everyone else gets them. */
+export const getsRules = (a: SubAgent) => !(a.name === "explore" && a.origin === "built-in");
+
 /** System prompt of a sub-agent. `rules` are the project's instructions. */
 export function agentPrompt(a: SubAgent, env: { root: string; rules: string }): string {
   return `You are "${a.name}", a sub-agent of kodo, a coding agent in the user's terminal. The main agent gives you one task in the project below.
@@ -96,7 +100,7 @@ ${a.prompt}
 <env>
 Working directory: ${env.root}
 Date: ${new Date().toISOString().slice(0, 10)}
-</env>${a.name === "explore" && a.origin === "built-in" ? "" : env.rules}`;
+</env>${getsRules(a) ? env.rules : ""}`;
 }
 
 /** Create an agent file to fill in. Returns its path. */

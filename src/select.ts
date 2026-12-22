@@ -64,6 +64,7 @@ export function wordAt(row: string, col: number): [number, number] | null {
 
 /** Rows cut out of the screen: without the empty margin they share. */
 export function tidy(rows: string[]): string {
+  if (!rows.length) return ""; // the window became smaller since the mouse was pressed
   const lines = rows.map((r) => r.trimEnd());
   // the first row starts where the mouse was pressed
   const margin = Math.min(...lines.slice(1).filter(Boolean).map((l) => l.search(/\S/)), 200);

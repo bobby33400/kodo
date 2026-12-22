@@ -1,3 +1,8 @@
+/**
+ * Decides which provider and model are used: from the command line, the
+ * environment, the settings, or – if there is an admin policy – only from what
+ * the policy allows.
+ */
 import { tr } from "../i18n.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { OpenAIProvider } from "./openai.ts";

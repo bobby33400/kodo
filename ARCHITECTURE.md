@@ -1,0 +1,113 @@
+# How KODO works inside
+
+For developers. It explains what happens between typing a message and the answer, which file does what, and what to watch out for when changing something. How to *use* KODO is in the [README](README.md) and [INSTALL.md](INSTALL.md).
+
+KODO is TypeScript that runs directly in Node, without a build step during development. It has three dependencies: the two official SDKs (`@anthropic-ai/sdk`, `openai`) and `zod` for checking tool input.
+
+## The big picture
+
+```
+ you type                                                          the model's server
+    │                                                                      ▲
+    ▼                                                                      │
+ tui.ts / index.ts ──► app.ts ──► agent.ts ──► agent/requests.ts ──► providers/*
+ (interface)           (session)  (the loop)   (policy, data flow)   (translation)
+    ▲                                │
+    │                                ▼
+    └────── ui.ts ◄──────── agent/run-tools.ts ──► tools.ts, exec.ts
+            (output)        (ask, then do)         (files, commands)
+```
+
+- The **interface** shows things and collects input. There are two: full screen (`tui.ts`) and line by line (`classicRepl` in `index.ts`).
+- **`App`** is one session: it tells messages, `/` commands and `!` commands apart and loads attachments. It does not know which interface is in front of it.
+- **`Agent`** holds the conversation and runs the loop.
+- **Providers** translate between KODO and one kind of server.
+
+## From message to answer
+
+1. **Input.** `tui/keys.ts` handles each key. Enter calls `Tui.submit()`, which passes the text to `App.handleInput()`.
+2. **Preparing.** `App.send()` loads what `@file` mentions refer to (`files.ts`) and calls `Agent.run()`.
+3. **The loop** (`Agent.work()`), up to 100 rounds:
+   1. `ask()` sends the whole conversation. `agent/requests.ts` checks the admin policy, shows where the data goes, and calls the provider.
+   2. `agent/stream.ts` shows the answer while it arrives.
+   3. `handle()` keeps the answer. If it contains tool calls, `agent/run-tools.ts` carries them out: check the input, ask the user (`agent/approvals.ts`), do it, show the result.
+   4. The results become the next message, together with anything the user typed meanwhile. Back to 1.
+4. **Done** when the model answers without a tool call. Then the checks run (`/check`); a failed one goes back to the model.
+
+Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
+
+## Which file does what
+
+| Area | Files |
+|---|---|
+| Start, options | `index.ts` |
+| Session | `app.ts`, `session.ts` (storing), `commands.ts` (all `/` commands), `setup.ts` |
+| Agent | `agent.ts` (conversation, loop), `agent/*` (see the list at the top of `agent.ts`) |
+| Tools | `tools.ts` (definitions), `exec.ts` (commands), `git.ts`, `diff.ts`, `format.ts`, `skills.ts` |
+| Models | `providers/*`; `resolve.ts` decides which one |
+| Security | `policy.ts` (admin allowlist), `permissions.ts` (command rules), `safety.ts` (project boundary, secret files), `dataflow.ts` (what went where) |
+| Full screen | `tui.ts` (state, what happens), `tui/*` (see the list at the top of `tui.ts`), `transcript.ts` + `blocks.ts` (the conversation as rows) |
+| Output | `ui.ts` (all printing), `markdown.ts`, `highlight.ts`, `theme.ts`, `text.ts` (width, wrapping) |
+| Settings, language | `config.ts`, `prefs.ts`, `i18n.ts`, `en.ts` |
+
+## Ideas that hold it together
+
+**Output goes to a sink.** Code calls `out()`, `toolLine()` and so on from `ui.ts` and never writes to the terminal itself. In full screen the sink is the `Transcript`, which stores lines and blocks and lays them out when drawn. That is why a table can adapt when the window changes.
+
+**The full screen is drawn as a whole, but only changes are sent.** `Tui.render()` puts together all rows; `tui/terminal.ts` compares them with what is on screen. Anything that changes state calls `scheduleRender()`.
+
+**Keys go through layers.** `tui/keys.ts` has a list of layers; the first one that uses a key takes it. If a key does something unexpected, look at the order.
+
+**Messages are replaced, never changed.** The conversation is kept in Anthropic's format, also for OpenAI servers. Messages and their parts are never modified in place: `/rewind` keeps old lists, and the data-flow log recognizes parts by identity.
+
+**Everything the user sees exists in two languages.** Texts are written in German as tr`…`; `en.ts` has the English version under the same key. A test fails if one is missing or unused. What the *model* reads is English.
+
+## Security rules that must stay true
+
+Please keep these in mind for every change. Most of them are covered by tests.
+
+1. **Only `agent/requests.ts` talks to a model** during a session. It checks the policy and logs the data flow. The setup assistant is the one exception: it tests the server that was entered, with a fixed text and none of the user's data.
+2. **No redirects and no fallback.** HTTP goes through `directFetch`/`guardedFetch` in `policy.ts`. If a model is unreachable, KODO stops; it never switches to another one.
+3. **Enter alone approves nothing.** An empty answer is asked again.
+4. **`deny` rules and secret files hold even with `--yolo`.**
+5. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
+6. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions or formatters.
+7. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
+8. **Text from files, commands and models goes through `clean()`** before it is shown, so it cannot control the terminal.
+9. **Nothing is stored by default:** no conversations, no input history, no telemetry.
+
+## Common changes
+
+**A new command:** add an entry to `COMMANDS` in `commands.ts` and put its name into a topic in `topics()`. The menu picks it up by itself.
+
+**A new tool:** define it with `tool({…})` in `tools.ts` and add it to `ALL_TOOLS`. If it changes something, set `mutating: true` and handle its approval in `ToolRunner.perform()`.
+
+**A new key:** add it to the fitting layer in `tui/keys.ts` and to `keys()` in `commands.ts`, which feeds `/help`.
+
+**A new text:** write it as tr`…` in German and add the English version to `en.ts`.
+
+**A new kind of server:** implement `Provider` from `providers/types.ts` and create it in `providers/resolve.ts`.
+
+## Tests
+
+```bash
+npm test                # everything
+npx tsc --noEmit        # types
+node --test test/keys.test.ts
+```
+
+None of them contacts a real model. `test/helpers.ts` has a provider that plays back a script, and a temporary project folder.
+
+| File | What it covers |
+|---|---|
+| `safety.test.ts`, `policy-test.sh` | the security rules above |
+| `features.test.ts`, `interaction.test.ts`, `small.test.ts` | commands and the agent's behavior |
+| `agents.test.ts`, `skills.test.ts` | sub-agents, skills |
+| `keys.test.ts`, `select.test.ts`, `screen.test.ts` | full screen: keys, mouse, every window size |
+| `ui.test.ts` | wrapping, tables, translations, help |
+
+## Known limits
+
+- `setup.ts` (`runSetup`), `index.ts` (`main`) and `providers/openai.ts` (`complete`) are still long functions. They run from top to bottom and are commented, but would be the next ones to split.
+- There is no automatic code formatter for KODO's own code.
+- Only macOS is tested.

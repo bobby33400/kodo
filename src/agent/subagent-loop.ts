@@ -1,8 +1,8 @@
 /** The loop of one sub-agent: ask the model, run its read-only tools, return its report. */
-import { tr } from "./i18n.ts";
+import { tr } from "../i18n.ts";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Completion, Provider } from "./providers/types.ts";
-import type { MessageParam } from "./session.ts";
+import type { Completion, Provider } from "../providers/types.ts";
+import type { MessageParam } from "../session.ts";
 
 type ToolUse = Anthropic.Beta.Messages.BetaToolUseBlock;
 type ToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam;
@@ -28,6 +28,10 @@ function shrink(messages: MessageParam[]) {
   return withResults.length > 1;
 }
 
+/**
+ * Work on a task until there is a report. Throws if there is none.
+ * After MAX_ROUNDS the agent has to report what it has.
+ */
 export async function runSubagent(r: SubRun): Promise<string> {
   const messages: MessageParam[] = [{ role: "user", content: [{ type: "text", text: r.task }] }];
   let retries = 0;

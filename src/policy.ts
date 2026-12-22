@@ -106,6 +106,7 @@ export function assertProtected(file: string) {
   }
 }
 
+/** Read and check the policy. Anything wrong in it is an error, so a typo never means "no restrictions". */
 function parsePolicy(file: string, system: boolean): Policy {
   let raw: Record<string, unknown>;
   try {

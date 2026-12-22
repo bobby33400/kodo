@@ -106,6 +106,10 @@ export async function saveProvider(root: string, id: string, p: ProviderConfig, 
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "ki";
 
+/**
+ * /setup: ask for server, key and model, test them, save them and use them right away.
+ * With an admin policy only the key is asked for. Returns false if the user cancelled.
+ */
 export async function runSetup(agent: Agent, root: string, config: KodoConfig): Promise<boolean> {
   if (!agent.opts.ask) throw new Error(tr`Die Einrichtung braucht ein Terminal.`);
   const ask = async (info: Omit<AskInfo, "kind" | "options" | "other"> & { options?: AskInfo["options"]; other?: string }) =>
