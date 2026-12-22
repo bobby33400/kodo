@@ -1,4 +1,4 @@
-import { language, tr } from "./i18n.ts";
+import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -141,7 +141,11 @@ const SILENT_UI: StreamUI = {
 
 export const TASK_MARK: Record<Task["status"], string> = { pending: "○", in_progress: "◐", done: "✓" };
 
-export const yesKey = () => (language() === "en" ? "y" : "j");
+/** The same keys in every language; German words and letters are understood as well. */
+export const YES = "y";
+const ALWAYS = "a";
+const isYes = (a: string) => [YES, "j", "ja", "yes"].includes(a);
+const isAlways = (a: string) => [ALWAYS, "i", "immer", "always"].includes(a);
 
 /** Ask with the choices spelled out for the line-by-line interface. */
 export function askUser(ask: NonNullable<AgentOptions["ask"]>, info: AskInfo): Promise<string> {
@@ -1180,12 +1184,11 @@ Date: ${new Date().toISOString().slice(0, 10)}
     if (this.mode !== "plan") return "Not in plan mode. The user expects you to do the work now, without a plan.";
     this.show(plan);
     if (!this.opts.ask) return "The plan was shown. Nobody can approve it here; stop now.";
-    const always = language() === "en" ? "a" : "i";
     const answer = await this.answer({
       label: tr`Plan umsetzen?`,
       options: [
-        { key: yesKey(), text: tr`Ja, umsetzen` },
-        { key: always, text: tr`Ja, und Dateiänderungen nicht einzeln abfragen` },
+        { key: YES, text: tr`Ja, umsetzen` },
+        { key: ALWAYS, text: tr`Ja, und Dateiänderungen nicht einzeln abfragen` },
         { key: "n", text: tr`Nein, weiter planen` },
       ],
       other: tr`oder schreiben, was anders werden soll`,
@@ -1195,8 +1198,8 @@ Date: ${new Date().toISOString().slice(0, 10)}
     if (answer === null) return "Aborted by the user.";
     const a = answer.toLowerCase();
     if (a === "n" || a === "nein" || a === "no") return "The user does not want to start yet. Stop here and wait for their next message.";
-    if (![yesKey(), always, "j", "y", "ja", "yes"].includes(a)) return `The user wants the plan changed: ${answer}\nRevise it and present it again.`;
-    if (a === always) this.alwaysAllow.add("files");
+    if (!isYes(a) && !isAlways(a)) return `The user wants the plan changed: ${answer}\nRevise it and present it again.`;
+    if (isAlways(a)) this.alwaysAllow.add("files");
     this.mode = "build";
     return "The user approved the plan. You are in build mode now: carry it out.";
   }
@@ -1308,8 +1311,8 @@ Date: ${new Date().toISOString().slice(0, 10)}
     const cut = q.preview(false) === true;
     if (free) return true;
     const options = [
-      { key: yesKey(), text: tr`Ja` },
-      ...(q.remember ? [{ key: language() === "en" ? "a" : "i", text: tr`Immer (${q.remember.text})` }] : []),
+      { key: YES, text: tr`Ja` },
+      ...(q.remember ? [{ key: ALWAYS, text: tr`Immer (${q.remember.text})` }] : []),
       { key: "n", text: tr`Nein` },
       ...(cut ? [{ key: "v", text: tr`Alles zeigen` }] : []),
     ];
@@ -1330,8 +1333,8 @@ Date: ${new Date().toISOString().slice(0, 10)}
         q.preview(true);
         continue;
       }
-      if (["j", "y", "ja", "yes"].includes(a)) return true;
-      if (["i", "a", "immer", "always"].includes(a)) {
+      if (isYes(a)) return true;
+      if (isAlways(a)) {
         if (!q.remember) continue;
         this.alwaysAllow.add(q.remember.key);
         return true;

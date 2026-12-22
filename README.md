@@ -9,7 +9,7 @@ Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Cla
 - **Startbildschirm** mit Logo, Modell, Ziel der Anfragen und den wichtigsten Tasten
 - **Verlauf in Blöcken:** eigene Nachrichten hinterlegt, Tool-Aufrufe in je einer Zeile (`▸ Read  src/app.ts · 40 Zeilen`), Code und Diffs mit Syntaxfarben, Tabellen passen sich der Fensterbreite an
 - **Datenfluss in einer Zeile:** `↗ Firmen-KI · ki.example.com/v1 · app.ts, format.ts · 5,8 KB`; Einzelheiten mit Strg+O oder `/datenfluss`
-- **Freigaben zum Auswählen:** ↑ ↓ und Enter, oder `j`, `i`, `n` tippen. Vorausgewählt ist nichts.
+- **Freigaben zum Auswählen:** ↑ ↓ und Enter, oder `y`, `a`, `n` tippen. Vorausgewählt ist nichts.
 - **Aufgabenliste** bei größeren Aufträgen: Das Modell zeigt, was erledigt ist und woran es arbeitet
 - **Statusleiste** mit aktueller Tätigkeit und Dauer; **Seitenleiste** ab 120 Spalten mit Modell, Kontext, Verbrauch und geänderten Dateien
 
@@ -37,7 +37,7 @@ kodo merkt sich diese Einstellungen in `~/.kodo/ui.json`, ebenso `/format`, `/ag
 | Strg+L | Bildschirm neu zeichnen |
 | Maus | Text markieren kopiert ihn; Doppelklick: Wort, Dreifachklick: Zeile |
 
-Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `j`/`i`/`n` (englisch `y`/`a`/`n`) und Enter oder mit Feedback als Text.
+Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `y` (ja), `a` (immer), `n` (nein) und Enter oder mit Feedback als Text.
 
 **Kopieren mit der Maus:** Text markieren und loslassen, schon ist er in der Zwischenablage. Die Markierung verschwindet, und unten steht kurz „✓ Kopiert“. Doppelklick nimmt ein Wort oder einen Pfad, Dreifachklick die ganze Zeile. Das geht im Verlauf, im Eingabefeld und in der Seitenleiste. Umbrochene Zeilen kommen wieder als eine an, Code ohne Rahmen. Hältst du die Maus am oberen oder unteren Rand, scrollt der Verlauf weiter. Ein Klick ins Eingabefeld setzt den Cursor. Über SSH muss das Terminal OSC 52 unterstützen.
 
@@ -49,7 +49,7 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
 - **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
-- **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `j` ja, `i` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
+- **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `y` ja, `a` immer (bei Befehlen: genau dieser Befehl; bei Dateien: alle Änderungen dieser Sitzung), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
 - **Git:** `/diff` zeigt Änderungen, `/commit` schreibt eine Nachricht und committet nach Rückfrage. Dateien mit möglichen Zugangsdaten bleiben außen vor.
 - **Eigene Befehle** als Markdown-Dateien, siehe unten.

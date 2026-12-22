@@ -1,7 +1,7 @@
 import { LANGUAGES, language, setLanguage, tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { askUser, yesKey, type Agent, type Effort, type Turn } from "./agent.ts";
+import { askUser, YES, type Agent, type Effort, type Turn } from "./agent.ts";
 import { savePrefs, loadPrefs } from "./prefs.ts";
 import { THEMES, setTheme, themeName } from "./theme.ts";
 import { kodoHome, type KodoConfig } from "./config.ts";
@@ -688,7 +688,7 @@ async function runCommit(ctx: CommandContext, arg: string, signal: AbortSignal) 
         await askUser(ctx.agent.opts.ask, {
           label: tr`So committen?`,
           options: [
-            { key: yesKey(), text: tr`Ja` },
+            { key: YES, text: tr`Ja` },
             { key: "n", text: tr`Nein` },
           ],
           other: tr`oder eigene Nachricht tippen`,

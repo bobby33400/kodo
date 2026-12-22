@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AskInfo } from "../src/agent.ts";
 import { Tui } from "../src/tui.ts";
+import { setLanguage } from "../src/i18n.ts";
+import { agent, call, never, project, read, say } from "./helpers.ts";
 
 /** The input box without a terminal: nothing is drawn. */
 function box(app: object = {}) {
@@ -70,4 +72,20 @@ test("Esc Esc opens the earlier messages, pressed quickly or slowly", () => {
   assert.equal(ran.length, 1);
   press("escape", { sequence: "\x1b" });
   assert.equal(ran.length, 2);
+});
+
+test("approval keys are y, a, n in every language; j and i still work", async () => {
+  const root = await project();
+  for (const lang of ["de", "en"] as const) {
+    setLanguage(lang);
+    for (const [answer, asked] of [["y", 2], ["j", 2], ["a", 1], ["i", 1]] as const) {
+      const keys: string[] = [];
+      const w = (n: string) => call("write_file", { path: `${lang}-${answer}-${n}`, content: "1" });
+      const a = agent(root, [w("1"), w("2"), say()], { autoApprove: false, ask: async (_q, i) => (keys.push(i.options.map((o) => o.key).join("")), answer) });
+      await a.run("x", never());
+      assert.deepEqual(keys, Array(asked).fill("yan"), `${lang} ${answer}`);
+      assert.equal(await read(root, `${lang}-${answer}-2`), "1");
+    }
+  }
+  setLanguage("de");
 });

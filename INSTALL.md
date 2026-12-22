@@ -50,6 +50,7 @@ Fang mit einer Frage an, die nichts ändert: „Erkläre mir, wie dieses Projekt
 |---|---|
 | `/help` | Übersicht aller Befehle, `/help-all` mit Beschreibung |
 | Tab | Plan-Modus: KODO liest nur und ändert nichts |
+| `y`, `a`, `n` + Enter | Rückfrage beantworten: ja, immer, nein. Auch mit ↑ ↓ wählbar |
 | Esc | bricht die laufende Antwort ab |
 | `@datei` | hängt eine Datei an deine Nachricht an |
 | Text mit der Maus markieren | kopiert ihn sofort, unten erscheint „✓ Kopiert“ |
