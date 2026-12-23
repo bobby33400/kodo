@@ -124,6 +124,19 @@ out=$(node --input-type=module -e '
   console.log("Anfragen protokolliert:", agent.flows.map((f) => f.purpose).join(","));' "$T/proj" 2>&1)
 check "Zusammenfassung mit falschem Endpunkt blockiert" "$out" "Zusammenfassung blockiert: PolicyError"
 
+echo "── Sub-Agenten"
+offered() { node -e 'const r=require("/tmp/kodo-mock-openai.json");console.log("Sub-Agenten angeboten:", r[0].body.tools.some((t)=>t.function.name==="agent"))'; }
+echo '{"agents":true}' > "$T/home/ui.json"
+mock; out=$(run "hi"; offered)
+check "ohne Eintrag entscheidet der Nutzer" "$out" "Sub-Agenten angeboten: true"
+policy "http://127.0.0.1:4012/v1" ', "allowAgents": false'
+mock; out=$(run "hi"; offered)
+check "mit \"allowAgents\": false für niemanden" "$out" "Sub-Agenten angeboten: false"
+policy "http://127.0.0.1:4012/v1" ', "allowAgents": "false"'
+check "Tippfehler im Wert: kodo startet nicht" "$(run "hi")" "kodo startet nicht"
+rm "$T/home/ui.json"
+policy "http://127.0.0.1:4012/v1"
+
 echo "── Bei Ausfall klar abbrechen"
 stop
 policy "http://127.0.0.1:4999/v1"

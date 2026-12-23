@@ -82,6 +82,7 @@ export const en: Record<string, string> = {
     " ⏎ send · ⌃J new line · / commands ",
   "\"defaultModel\" {0} ist selbst nicht freigegeben":
     "\"defaultModel\" {0} is not allowed itself",
+  "\"allowAgents\" muss true oder false sein": "\"allowAgents\" must be true or false",
   "\"denyCommands\" muss eine Liste von Texten sein":
     "\"denyCommands\" must be a list of texts",
   "\"providers\" fehlt oder ist leer":
@@ -1017,6 +1018,9 @@ export const en: Record<string, string> = {
   "    Projekte: {0}": "    Projects: {0}",
   "alle, die der Nutzer sehen darf": "all the user may see",
   "  YouTrack ist nicht freigegeben.\n": "  YouTrack is not allowed.\n",
+  "  Sub-Agenten sind nicht freigegeben.\n": "  Sub-agents are not allowed.\n",
+  "  Sub-Agenten darf jeder für sich einschalten.\n": "  Everyone may turn on sub-agents for themselves.\n",
+  "Sub-Agenten sind durch die Admin-Richtlinie abgeschaltet.": "Sub-agents are turned off by the admin policy.",
   "Liest auch": "Also reads",
   "liest auch: YouTrack": "also reads: YouTrack",
   "kodo kann wieder Tickets lesen.\n": "kodo can read tickets again.\n",

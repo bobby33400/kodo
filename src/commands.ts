@@ -28,7 +28,7 @@ import { setupYouTrack } from "./youtrack-setup.ts";
 import { askedTerminal, toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, commitPrograms, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
-import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agent/subagent-files.ts";
+import { aboutAgent, agentOrigin, agentsAllowed, createAgent, loadAgents } from "./agent/subagent-files.ts";
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -386,7 +386,7 @@ export const COMMANDS: Command[] = [
     get description() {
       return tr`Sub-Agenten anzeigen oder anlegen (Helfer, die suchen und prüfen, aber nichts ändern)`;
     },
-    complete: () => [{ value: "new", hint: tr`neuen Agenten im Projekt anlegen: new <name>` }, { value: "on" }, { value: "off", hint: tr`keine Sub-Agenten einsetzen` }],
+    complete: () => (agentsAllowed() ? [{ value: "new", hint: tr`neuen Agenten im Projekt anlegen: new <name>` }, { value: "on" }, { value: "off", hint: tr`keine Sub-Agenten einsetzen` }] : []),
     run: runAgents,
   },
   {
@@ -581,6 +581,7 @@ export const COMMANDS: Command[] = [
         }
         const { youtrack: y } = p;
         out(y ? `  ${c.cyan("YouTrack")} ${c.gray(tr`(nur lesen)`)}\n${tr`    Adresse:  ${y.url}`}\n${tr`    Projekte: ${y.projects?.join(", ") ?? tr`alle, die der Nutzer sehen darf`}`}\n` : c.gray(tr`  YouTrack ist nicht freigegeben.\n`));
+        out(c.gray(p.allowAgents ? tr`  Sub-Agenten darf jeder für sich einschalten.\n` : tr`  Sub-Agenten sind nicht freigegeben.\n`));
         out(c.gray(tr`  Jede Anfrage wird vor dem Senden gegen diese Liste geprüft; andere Adressen blockiert kodo.\n`));
       }
       out(`\n${c.bold(tr`Aktuelles Ziel`)}  ${ctx.agent.provider.label} · ${ctx.agent.provider.endpoint} · ${ctx.agent.opts.model}\n`);
@@ -716,6 +717,7 @@ async function runYouTrack(ctx: CommandContext, arg: string) {
 
 /** /agents: list, create, turn on and off. */
 async function runAgents(ctx: CommandContext, arg: string) {
+  if (!agentsAllowed()) return void out(c.yellow(tr`Sub-Agenten sind durch die Admin-Richtlinie abgeschaltet.` + "\n"));
   const [what, name] = arg.split(/\s+/);
   if (what === "on" || what === "off") {
     savePrefs({ agents: what === "on" });

@@ -154,16 +154,18 @@ Inhalt, mit euren Werten:
   "allowSessionStorage": false,
   "allowHistory": false,
   "denyCommands": ["git push *"],
+  "allowAgents": false,
   "youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC", "DEF"] },
-  "latestVersion": "0.12.2",
+  "latestVersion": "0.13.0",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```
 
 - **`baseURL`**: die Adresse ohne `/chat/completions`, sonst genau so, wie der Server sie erwartet (mit `/v1`, `/api` …). Nur `https`.
-- **`limit.context`**: Größe des Kontextfensters in Tokens. Ohne Angabe fasst KODO lange Unterhaltungen erst zusammen, wenn der Server „voll“ meldet.
+- **`limit.context`**: Größe des Kontextfensters in Tokens. Ohne Angabe fasst KODO lange Unterhaltungen erst zusammen, wenn der Server „voll“ meldet. Ein kleinerer Wert entlastet den Server, denn KODO schickt bei jedem Schritt die ganze Unterhaltung mit; dafür fasst es früher zusammen.
 - **`allowSessionStorage`, `allowHistory`**: Dürfen Nutzer Unterhaltungen und Eingaben auf ihrem Rechner speichern?
 - **`denyCommands`**: Befehle, die KODO nie ausführt, auch nicht mit `/yolo`.
+- **`allowAgents`** (freiwillig): `false` sperrt Sub-Agenten für alle. Sie schicken bis zu vier Anfragen gleichzeitig an euren KI-Server. Ohne den Eintrag kann sie jeder mit `/agents on` für sich einschalten. Versionen vor 0.13.0 kennen ihn nicht und beachten ihn deshalb nicht.
 - **`youtrack`** (freiwillig): Aus diesem YouTrack darf KODO Tickets lesen, mit `projects` nur aus diesen Projekten. Fehlt der Eintrag, ist YouTrack gesperrt. Bedenkt dabei: Was KODO liest, geht an euren KI-Server, auch Namen und Kommentare.
 
 - **`latestVersion`, `updateInfo`** (freiwillig): Wer eine ältere Version hat, sieht beim Start einen Hinweis mit diesem Text. KODO fragt dafür keinen Server.
@@ -190,7 +192,7 @@ sudo chmod 644 /etc/kodo/policy.json
 
 Die Rechte sind wichtig: Kann ein Nutzer die Datei nicht lesen, startet KODO bei ihm nicht, statt ohne Freigabeliste weiterzumachen. Für viele Rechner eignet sich eure Geräteverwaltung (MDM).
 
-Prüfen: `kodo` starten und `/richtlinie` eingeben. Dort muss „Admin-Richtlinie aktiv“ mit diesem Pfad stehen.
+Prüfen: `kodo` starten und `/richtlinie` eingeben. Dort muss „Admin-Richtlinie aktiv“ mit diesem Pfad stehen, darunter auch, ob Sub-Agenten freigegeben sind.
 
 ### 3. Was die Freigabeliste nicht leistet
 
@@ -213,7 +215,7 @@ Mit einem Test-Projekt in Git und dem echten Server:
 - [ ] Ein nicht freigegebenes Modell (`/model anderes-modell`) wird abgelehnt
 - [ ] `/datenfluss` zeigt nur euren Server, mit YouTrack auch diesen
 - [ ] Mit YouTrack: `/youtrack` zeigt deine offenen Tickets, und ein Ticket mit Kommentaren wird richtig zusammengefasst
-- [ ] Bei Bedarf: ein Bild anhängen, `/agents on` ausprobieren (bis zu vier Anfragen gleichzeitig)
+- [ ] Bei Bedarf: ein Bild anhängen; `/agents on` ausprobieren (bis zu vier Anfragen gleichzeitig) oder prüfen, dass es gesperrt ist
 
 Danach mit zwei, drei Kollegen beginnen und erst dann breiter verteilen.
 

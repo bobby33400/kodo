@@ -8,11 +8,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
 import { SHELL } from "../exec.ts";
-import { loadPrefs } from "../prefs.ts";
 import type { ToolSpec } from "../providers/types.ts";
 import { loadSkills, skillList, type Skill } from "../skills.ts";
 import { ALL_TOOLS } from "../tools.ts";
-import { agentList, loadAgents, type SubAgent } from "./subagent-files.ts";
+import { agentList, agentsOn, loadAgents, type SubAgent } from "./subagent-files.ts";
 
 const RULE_FILES = ["AGENTS.md", "CLAUDE.md", "KODO.md"];
 
@@ -71,7 +70,7 @@ export class Instructions {
   /** Read everything the prompt consists of and put it together. */
   private async build(): Promise<string> {
     this.skills = await loadSkills(this.root());
-    this.agents = loadPrefs().agents === true ? await loadAgents(this.root()) : [];
+    this.agents = agentsOn() ? await loadAgents(this.root()) : [];
     this.ruleFiles = [];
     this.rules = "";
     for (const name of RULE_FILES) {

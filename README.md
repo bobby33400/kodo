@@ -322,7 +322,7 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 - **Nur lesen:** Sub-Agenten können keine Dateien ändern, keine Befehle ausführen und keine Dateien mit Zugangsdaten lesen, auch nicht mit `--yolo`.
 - **Modell:** `model` ist freiwillig und gilt nur beim gerade genutzten Anbieter. Ist es nicht freigegeben, bricht der Agent ab; kodo nimmt kein anderes.
 - **Datenfluss:** Jede Anfrage wird wie alle anderen gegen die Freigabeliste geprüft. Was an den Anbieter geht, steht in der Zeile des Agenten und einzeln in `/datenfluss`.
-- **Kosten:** Jeder Agent verbraucht eigene Tokens. `/agents off` schaltet sie wieder ab.
+- **Kosten:** Jeder Agent verbraucht eigene Tokens. `/agents off` schaltet sie wieder ab. Der Admin kann sie in der [Freigabeliste](#admin-freigabeliste) für alle sperren.
 
 ## Sicherheit, Freigabeliste und Datenschutz
 
@@ -362,6 +362,7 @@ Was kodo dann durchsetzt:
 - **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu und folgt keinen Weiterleitungen. (Shell-Befehle wie `curl` erfasst sie nicht; dafür gibt es Rückfrage und Sperrregeln.)
 - Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst **startet kodo nicht**. Dasselbe gilt bei Fehlern in der Datei und wenn der Nutzer sie nicht lesen darf. Nur `https` ist erlaubt (Ausnahme: localhost).
 - **YouTrack** ist gesperrt, solange es nicht in der Richtlinie steht: `"youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC"] }`. Ohne `projects` gelten alle Projekte, die der Nutzer sehen darf. Der Nutzer trägt nur seinen Token ein.
+- **Sub-Agenten** sperrt `"allowAgents": false` für alle, egal was ein Nutzer eingestellt hat.
 - `/richtlinie` zeigt die aktive Liste. `KODO_POLICY_FILE=…` wirkt nur, wenn keine Systemrichtlinie existiert (zum Testen) – eine Admin-Richtlinie lässt sich damit nicht umgehen.
 
 **Grenze:** kodo läuft mit den Rechten des Nutzers. Die Freigabeliste verhindert, dass *kodo* andere Dienste anspricht – nicht, dass jemand den Code ändert oder ein anderes Programm nutzt. Wirklich durchsetzen lässt sich das nur zusätzlich auf Netzwerkebene (Firewall/Proxy, der nur die freigegebenen Endpunkte durchlässt).

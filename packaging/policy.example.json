@@ -20,5 +20,6 @@
   "allowHistory": false,
   "denyCommands": [
     "git push *"
-  ]
+  ],
+  "allowAgents": false
 }

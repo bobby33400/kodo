@@ -92,6 +92,8 @@ export class Requests {
     if (provider.missing) throw provider.missing(); // before anything is shown as sent
     const policy = activePolicy();
     if (policy) checkRequest(policy, provider.id, provider.endpoint, args.model);
+    // they are not even offered then; this holds however the request came about
+    if (policy?.allowAgents === false && info.purpose === "Agent") throw new PolicyError(tr`Sub-Agenten sind durch die Admin-Richtlinie abgeschaltet.`);
 
     const { record, received } = this.record(provider, args, info);
     (info.show ?? flowLine)(record);

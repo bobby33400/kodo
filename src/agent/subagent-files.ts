@@ -16,6 +16,8 @@ import { tr } from "../i18n.ts";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 import { kodoHome } from "../config.ts";
+import { activePolicy } from "../policy.ts";
+import { loadPrefs } from "../prefs.ts";
 import { clean, relPath, resolveInside } from "../safety.ts";
 import { parseHeader } from "../skills.ts";
 
@@ -27,6 +29,11 @@ export interface SubAgent {
   model?: string;
   origin: "built-in" | "user" | "project";
 }
+
+/** The admin can forbid them for everyone. */
+export const agentsAllowed = () => activePolicy()?.allowAgents !== false;
+/** The model gets them only if they are allowed and the user has turned them on. */
+export const agentsOn = () => agentsAllowed() && loadPrefs().agents === true;
 
 const MAX_AGENTS = 20;
 const MAX_BODY = 50_000;

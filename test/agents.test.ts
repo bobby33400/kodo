@@ -6,11 +6,13 @@ import nodePath from "node:path";
 import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen, until } from "./helpers.ts";
 import { Agent } from "../src/agent.ts";
 import { App } from "../src/app.ts";
+import { SILENT } from "../src/agent/requests.ts";
 import { loadAgents } from "../src/agent/subagent-files.ts";
+import { findCommand } from "../src/commands.ts";
 import { newSession } from "../src/session.ts";
 import { savePrefs } from "../src/prefs.ts";
 import { setLanguage } from "../src/i18n.ts";
-import { setActivePolicy } from "../src/policy.ts";
+import { loadPolicy, setActivePolicy } from "../src/policy.ts";
 import { SUB_TOOLS } from "../src/tools.ts";
 import { Transcript } from "../src/transcript.ts";
 import { agentLine, getSink, setSink } from "../src/ui.ts";
@@ -191,6 +193,59 @@ test("off until the user turns them on", async () => {
   await x.handleInput("y");
   assert.equal(offered(), true);
   process.env.KODO_HOME = home;
+});
+
+test("the admin can turn them off for everyone, whatever the user sets", async () => {
+  savePrefs({ agents: true }); // this user would like to have them
+  const root = await project();
+  const { a, log } = team(root, [go("explore", "S"), say(), say(), go("explore", "S"), say()], { S: [say("ok")] });
+  const x = new App(a, root, {});
+  const offered = () => log.at(-1)!.args.tools.some((t: any) => t.name === "agent");
+  const says = async (command: string) => (resetScreen(), await x.command(command), screen);
+  const policy = { source: "t", system: false, providers: [{ id: "p", name: "P", type: "openai-compatible", baseURL: "http://p1/v1", models: ["m"], contextLimits: {} }], allowSessionStorage: false, allowHistory: false, denyCommands: [] } as const;
+  setActivePolicy({ ...policy, denyCommands: [], providers: [...policy.providers] as any, allowAgents: false });
+  try {
+    await x.handleInput("x"); // even if the model calls one anyway
+    assert.equal(offered(), false);
+    assert.equal(log.filter((l) => l.who === "S").length, 0);
+    for (const command of ["/agents", "/agents on", "/agents new neu"]) assert.equal(await says(command), "Sub-Agenten sind durch die Admin-Richtlinie abgeschaltet.\n", command);
+    assert.equal(await read(root, ".kodo/agents/neu.md"), null);
+    assert.deepEqual(findCommand("agents")!.complete!({} as any), []); // the menu offers nothing either
+    assert.match(await says("/richtlinie"), /Sub-Agenten sind nicht freigegeben/);
+    await x.handleInput("y");
+    assert.equal(offered(), false);
+    // the last gate: no request of a sub-agent goes out, however it came about
+    const args = { model: "m", effort: "high", effortExplicit: false, system: "s", tools: [], messages: [] } as any;
+    const sent = log.length;
+    await assert.rejects(a.requests.send(a.provider, args, SILENT, never(), { purpose: "Agent" }), /Sub-Agenten sind durch die Admin-Richtlinie abgeschaltet/);
+    assert.equal(log.length, sent);
+    // allowed again: the user's own setting counts
+    setActivePolicy({ ...policy, denyCommands: [], providers: [...policy.providers] as any, allowAgents: true });
+    a.refreshInstructions();
+    await x.handleInput("z");
+    assert.equal(lastResult(a), "ok");
+    assert.match(await says("/richtlinie"), /Sub-Agenten darf jeder für sich einschalten/);
+  } finally {
+    setActivePolicy(null);
+  }
+});
+
+test("allowAgents in the policy file: only true or false, and the examples for admins are valid", async () => {
+  const load = async (text: string) => {
+    process.env.KODO_POLICY_FILE = `${await project({ "policy.json": text })}/policy.json`;
+    try {
+      return loadPolicy()!;
+    } finally {
+      delete process.env.KODO_POLICY_FILE;
+    }
+  };
+  const base = { providers: { firma: { baseURL: "https://ki.example.com/v1", models: ["m"] } } };
+  const allowed = async (allowAgents: unknown) => (await load(JSON.stringify({ ...base, allowAgents }))).allowAgents;
+  assert.deepEqual([await allowed(undefined), await allowed(true), await allowed(false)], [true, true, false]);
+  for (const wrong of ["false", 0, null, []]) await assert.rejects(allowed(wrong), /"allowAgents" muss true oder false sein\. kodo startet nicht/, JSON.stringify(wrong));
+  const doc = (name: string) => fs.readFile(new URL(`../${name}`, import.meta.url), "utf8");
+  const guide = (await doc("INSTALL.md")).match(/```json\n([\s\S]*?)```/)![1]!;
+  for (const text of [guide, await doc("packaging/policy.example.json")]) assert.equal((await load(text)).allowAgents, false);
 });
 
 test("plan mode may use them; each model is counted at its own price", async () => {

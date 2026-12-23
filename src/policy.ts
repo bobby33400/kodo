@@ -24,6 +24,7 @@
  *   "allowSessionStorage": false,
  *   "allowHistory": false,
  *   "denyCommands": ["git push *"],
+ *   "allowAgents": false,                   // optional: sub-agents for nobody; without it, users decide
  *   "youtrack": {                           // optional: without it, tickets cannot be read
  *     "url": "https://youtrack.example.com",
  *     "projects": ["ABC", "DEF"],           // optional: only these projects
@@ -64,6 +65,8 @@ export interface Policy {
   allowHistory: boolean;
   /** shell commands kodo never runs, whatever the user configures */
   denyCommands: string[];
+  /** false: nobody can turn on sub-agents, which send up to four requests at once */
+  allowAgents: boolean;
   /** the YouTrack that may be read; without it, none */
   youtrack?: { url: string; projects?: string[]; tokenEnv?: string };
   /** version users should have; older ones show a note with `updateInfo` */
@@ -210,6 +213,7 @@ function parsePolicy(file: string, system: boolean): Policy {
     updateInfo: text(raw.updateInfo) ?? fail(tr`"updateInfo" muss ein Text sein`),
     youtrack: youtrack(),
     denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail(tr`"denyCommands" muss eine Liste von Texten sein`),
+    allowAgents: raw.allowAgents === undefined ? true : typeof raw.allowAgents === "boolean" ? raw.allowAgents : fail(tr`"allowAgents" muss true oder false sein`),
   };
   if (defaultModel && !isModelAllowed(policy, defaultModel.split("/")[0]!, defaultModel.split("/").slice(1).join("/"))) {
     fail(tr`"defaultModel" ${defaultModel} ist selbst nicht freigegeben`);
