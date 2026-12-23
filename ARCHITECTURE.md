@@ -135,4 +135,4 @@ None of them contacts a real model. Tests must not depend on the speed of the co
 
 - `setup.ts` (`runSetup`), `index.ts` (`main`) and `providers/openai.ts` (`complete`) are still long functions. They run from top to bottom and are commented, but would be the next ones to split.
 - There is no automatic code formatter for KODO's own code.
-- Tested on macOS and Linux. Windows only works through WSL, and nobody has tried that yet.
+- Tested on macOS (Node 20, 22, 24 and 26) and on Linux. Windows only works through WSL, and nobody has tried that yet.

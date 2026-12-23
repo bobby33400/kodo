@@ -6,7 +6,7 @@ KODO ist ein Coding-Agent fürs Terminal. Er liest und ändert Dateien in deinem
 - [Für den Admin](#für-den-admin): Paket verteilen, Freigabeliste einrichten
 - [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
 
-> **Stand:** frühe Version. Getestet auf macOS und Linux (Debian 12 mit Node 20, 22 und 24, dazu Alpine). Windows geht nur über WSL und ist ungetestet.
+> **Stand:** frühe Version. Getestet auf dem Mac mit Node 20, 22, 24 und 26, außerdem unter Linux. Windows geht nur über WSL und ist ungetestet.
 
 ## Für Kollegen
 
