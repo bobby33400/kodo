@@ -155,7 +155,7 @@ Inhalt, mit euren Werten:
   "allowHistory": false,
   "denyCommands": ["git push *"],
   "youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC", "DEF"] },
-  "latestVersion": "0.12.1",
+  "latestVersion": "0.12.2",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```

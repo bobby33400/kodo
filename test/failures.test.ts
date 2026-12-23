@@ -2,6 +2,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import os from "node:os";
@@ -295,6 +296,27 @@ test("the program: faults, missing folders and broken settings end with a messag
   assert.match(settings.out, /kein gültiges JSON/);
   assert.match(personal.out, /dein persönlicher Ordner, kein Projekt/);
   assert.deepEqual([folder.code, settings.code, personal.code], [1, 1, 1]);
+});
+
+test("closing the window in the middle of a command leaves no copy of the code behind", async () => {
+  const command = JSON.stringify({ command: "touch laeuft; sleep 30" });
+  const s = await server((req, res) => {
+    req.resume();
+    req.on("end", () => stream(res, chunk({ tool_calls: [{ index: 0, id: "x", type: "function", function: { name: "bash", arguments: command } }] }), chunk({}, "tool_calls")));
+  });
+  const code = await project({ "a.txt": "alt\n" }, true);
+  await fs.writeFile(`${code}/a.txt`, "noch nicht committet\n");
+  const home = await project({ "config.json": JSON.stringify({ model: "f/m", provider: { f: { options: { baseURL: `${s.url}/v1`, apiKey: "x" }, models: { m: {} } } } }) });
+  const TMPDIR = await project();
+  const p = spawn(process.execPath, [new URL("../bin/kodo.js", import.meta.url).pathname, "run", "--yolo", "los"], { cwd: code, env: { ...process.env, KODO_HOME: home, TMPDIR }, stdio: "ignore" });
+  const ended = new Promise((resolve) => p.on("close", resolve));
+  await until(() => existsSync(`${code}/laeuft`));
+  const during = await fs.readdir(TMPDIR);
+  p.kill("SIGHUP");
+  assert.equal(await ended, 1);
+  assert.match(during.join(), /^kodo-cp-\w+$/); // the copy /undo needs
+  assert.deepEqual(await fs.readdir(TMPDIR), []);
+  s.close();
 });
 
 test("colleagues get the libraries this was tested with", async () => {

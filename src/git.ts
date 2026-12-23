@@ -9,9 +9,9 @@
 import { tr } from "./i18n.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
-import os from "node:os";
 import nodePath from "node:path";
 import { isSensitive } from "./safety.ts";
+import { removeFolder, tempFolder } from "./temp.ts";
 
 /** A setting that is in force and where it comes from. */
 interface Setting {
@@ -136,7 +136,7 @@ export class Checkpoint {
   /** Remember the current state of all files. null = not a Git project, or Git refused. */
   static async create(root: string): Promise<Checkpoint | null> {
     if (!(await isGitRepo(root))) return null;
-    const tmp = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-cp-"));
+    const tmp = tempFolder("cp");
     try {
       const path = async (p: string) => nodePath.resolve(root, (await gitText(root, ["rev-parse", "--git-path", p])).trim());
       const env = {
@@ -148,7 +148,7 @@ export class Checkpoint {
       await fs.copyFile(await path("index"), env.GIT_INDEX_FILE).catch(() => {});
       return new Checkpoint(root, tmp, env, await Checkpoint.writeTree(root, env));
     } catch {
-      await fs.rm(tmp, { recursive: true, force: true });
+      await removeFolder(tmp);
       return null;
     }
   }
@@ -189,7 +189,7 @@ export class Checkpoint {
   }
 
   discard() {
-    return fs.rm(this.tmp, { recursive: true, force: true });
+    return removeFolder(this.tmp);
   }
 }
 

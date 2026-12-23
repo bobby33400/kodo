@@ -386,6 +386,8 @@ Vor jeder Anfrage zeigt kodo, **wohin** sie geht und **was neu mitgeht**:
 ### Keine Prompts und kein Code auf der Platte
 Standardmäßig speichert kodo **keine Sitzungen und keinen Eingabeverlauf** und hat **keine Telemetrie**. Wer Sitzungen fortsetzen (`kodo -c`, `/sessions`) will, schaltet das in `~/.kodo/config.json` ein: `"storeSessions": true`, `"storeHistory": true`. Die Admin-Richtlinie kann das mit `"allowSessionStorage": false` / `"allowHistory": false` verbieten.
 
+Vorübergehend legt kodo Kopien in den Temp-Ordner: den Stand deiner Dateien vor einem Befehl (für `/undo`), eine Nachricht, die du im Editor schreibst (Strg+G), und eingefügte Bilder. Nur du kannst sie lesen. Spätestens beim Beenden sind sie weg, auch wenn du das Fenster einfach schließt.
+
 Ob ein Anbieter Daten speichert oder fürs Training nutzt, regeln **seine** Bedingungen – das muss die Firma separat prüfen.
 
 Tests: `npm test` (alles) oder `npm run test:policy` (nur Freigabeliste und Datenschutz), jeweils ohne echten Anbieter.
@@ -493,6 +495,7 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/prefs.ts` | gemerkte Einstellungen wie Farbschema und Sprache (`~/.kodo/ui.json`) |
 | `src/policy.ts` | Admin-Freigabeliste: laden, absichern, jede Anfrage prüfen, HTTP-Sperre |
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
+| `src/temp.ts` | vorübergehende Ordner, die beim Beenden immer verschwinden |
 | `src/skills.ts` | Skills finden, lesen, anlegen |
 | `src/agent/subagents.ts`, `subagent-files.ts`, `subagent-loop.ts` | Sub-Agenten: starten, Definitionen, Ablauf |
 | `src/youtrack.ts`, `src/youtrack-setup.ts`, `src/ticket-id.ts` | Tickets lesen, Einrichtung, Ticket-Nummern und Links |

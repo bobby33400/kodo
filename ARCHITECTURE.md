@@ -43,7 +43,7 @@ Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
 | Start, options | `index.ts` |
 | Session | `app.ts`, `session.ts` (storing), `commands.ts` (all `/` commands), `setup.ts`, `doctor.ts`, `version.ts` |
 | Agent | `agent.ts` (conversation, loop), `agent/*` (see the list at the top of `agent.ts`) |
-| Tools | `tools.ts` (definitions), `limited.ts` (time limit), `exec.ts` (commands), `git.ts`, `diff.ts`, `format.ts`, `skills.ts` |
+| Tools | `tools.ts` (definitions), `limited.ts` (time limit), `exec.ts` (commands), `git.ts`, `temp.ts` (temporary folders), `diff.ts`, `format.ts`, `skills.ts` |
 | Models | `providers/*`; `resolve.ts` decides which one |
 | YouTrack | `youtrack.ts` (reading), `youtrack-setup.ts`, `ticket-id.ts` (IDs and links) |
 | Security | `policy.ts` (admin allowlist), `permissions.ts` + `command-families.ts` (command rules), `safety.ts` (project boundary, secret files), `dataflow.ts` (what went where) |
@@ -82,7 +82,7 @@ Please keep these in mind for every change. Most of them are covered by tests.
 9. **Nothing from outside controls the terminal.** Texts, names and commands from files or the model go through `clean()` or `cleanLine()`, which make control characters visible. As a safety net, `out()`, the `Transcript` and `Terminal.draw()` let only KODO's own color codes through (`onlyColors()` in `safety.ts`). `outRaw()` is for the Markdown renderer only.
 10. **A folder's own Git settings start no programs.** Filters and hooks in a `.git` that came with a ZIP file would run as soon as Git reads a file. Always call Git through `git()` in `git.ts`, which switches them off. `/commit` names hooks before it asks.
 11. **Tickets are read when the user names them, otherwise after a question.** Only what the user has typed counts (`Agent.turns`), not what a file or another ticket mentions. Projects the admin has not listed are refused before anything is sent, and their titles are left out of links and searches.
-12. **Nothing is stored by default:** no conversations, no input history, no telemetry.
+12. **Nothing is stored by default:** no conversations, no input history, no telemetry. Copies that are needed for a moment go into a `tempFolder()` (`temp.ts`), which is removed even if the window is closed in the middle of something.
 
 ## When things go wrong
 

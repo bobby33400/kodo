@@ -1,11 +1,11 @@
 /** Things outside kodo: the user's own editor, pictures from the clipboard, dropped files. */
 import { spawn } from "node:child_process";
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import nodePath from "node:path";
 import { imageType } from "./files.ts";
 import { tr } from "./i18n.ts";
+import { removeFolder, tempFolder } from "./temp.ts";
 
 /** Editors that return at once unless told to wait for the file to be closed. */
 export function editorCommand(env: NodeJS.ProcessEnv = process.env): string {
@@ -16,7 +16,7 @@ export function editorCommand(env: NodeJS.ProcessEnv = process.env): string {
 
 /** Edit text in the user's editor. The file is private and deleted afterwards. Returns null if the editor failed. */
 export async function editText(text: string): Promise<string | null> {
-  const dir = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-edit-")); // readable only by the user
+  const dir = tempFolder("edit");
   const file = nodePath.join(dir, "message.md");
   try {
     await fs.writeFile(file, text, { mode: 0o600 });
@@ -27,7 +27,7 @@ export async function editText(text: string): Promise<string | null> {
     });
     return ok ? (await fs.readFile(file, "utf8")).replace(/\n$/, "") : null;
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await removeFolder(dir);
   }
 }
 
@@ -51,16 +51,14 @@ export function clipboardProgram(env: NodeJS.ProcessEnv = process.env): { name: 
 /** What every PNG begins with. */
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
 
-/** Save the picture in the clipboard to a private file. null = there is none. */
+/** Save the picture in the clipboard to a file that lasts until kodo ends. null = there is none. */
 export async function clipboardImage(): Promise<string | null> {
-  const file = nodePath.join(await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-image-")), "screenshot.png");
+  const dir = tempFolder("image");
+  const file = nodePath.join(dir, "screenshot.png");
   // xclip hands out text as well when it is asked for a picture
   const isPicture = (await savePicture(file)) && (await fs.readFile(file).then((data) => data.subarray(0, PNG.length).equals(PNG), () => false));
-  if (isPicture) {
-    process.on("exit", () => rmSync(nodePath.dirname(file), { recursive: true, force: true }));
-    return file;
-  }
-  await fs.rm(nodePath.dirname(file), { recursive: true, force: true });
+  if (isPicture) return file;
+  await removeFolder(dir);
   return null;
 }
 
