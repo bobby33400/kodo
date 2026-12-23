@@ -43,10 +43,10 @@ Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
 | Start, options | `index.ts` |
 | Session | `app.ts`, `session.ts` (storing), `commands.ts` (all `/` commands), `setup.ts`, `doctor.ts`, `version.ts` |
 | Agent | `agent.ts` (conversation, loop), `agent/*` (see the list at the top of `agent.ts`) |
-| Tools | `tools.ts` (definitions), `exec.ts` (commands), `git.ts`, `diff.ts`, `format.ts`, `skills.ts` |
+| Tools | `tools.ts` (definitions), `limited.ts` (time limit), `exec.ts` (commands), `git.ts`, `diff.ts`, `format.ts`, `skills.ts` |
 | Models | `providers/*`; `resolve.ts` decides which one |
 | YouTrack | `youtrack.ts` (reading), `youtrack-setup.ts`, `ticket-id.ts` (IDs and links) |
-| Security | `policy.ts` (admin allowlist), `permissions.ts` (command rules), `safety.ts` (project boundary, secret files), `dataflow.ts` (what went where) |
+| Security | `policy.ts` (admin allowlist), `permissions.ts` + `command-families.ts` (command rules), `safety.ts` (project boundary, secret files), `dataflow.ts` (what went where) |
 | Full screen | `tui.ts` (state, what happens), `tui/*` (see the list at the top of `tui.ts`), `transcript.ts` + `blocks.ts` (the conversation as rows) |
 | Output | `ui.ts` (all printing), `markdown.ts`, `highlight.ts`, `theme.ts`, `text.ts` (width, wrapping) |
 | Settings, language | `config.ts`, `prefs.ts`, `i18n.ts`, `en.ts` |
@@ -74,7 +74,7 @@ Please keep these in mind for every change. Most of them are covered by tests.
 1. **Two places talk to a server.** `agent/requests.ts` is the only one that talks to a model during a session. It checks the policy and logs the data flow. The setup assistant is the one exception: it tests the server that was entered, with a fixed text and none of the user's data. `YouTrack.get()` in `youtrack.ts` is the only one that talks to YouTrack: always a GET, only to the configured address, checked against the policy and logged. The model names a ticket, never an address.
 2. **No redirects and no fallback.** HTTP goes through `directFetch`/`guardedFetch` in `policy.ts`. If a model is unreachable, KODO stops; it never switches to another one.
 3. **Enter alone approves nothing.** An empty answer is asked again.
-4. **`deny` rules and secret files hold even with `--yolo`.** Rules that "always" suggests come from `FAMILIES` in `permissions.ts`; only add commands there whose every variant is harmless.
+4. **`deny` rules and secret files hold even with `--yolo`, and `*` in an `allow` rule does not stand for just anything.** What it covers must stay inside the project, name no secret file and, for the programs in `command-families.ts`, use only options listed there as harmless. Never add an option that loads code or a config file, starts a program, or writes to a path. Arguments can be as dangerous as commands: `git diff /dev/null ~/.ssh/id_rsa` prints a key.
 5. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
 6. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions, formatters or a YouTrack.
 7. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
@@ -82,6 +82,13 @@ Please keep these in mind for every change. Most of them are covered by tests.
 9. **A folder's own Git settings start no programs.** Filters and hooks in a `.git` that came with a ZIP file would run as soon as Git reads a file. Always call Git through `git()` in `git.ts`, which switches them off. `/commit` names hooks before it asks.
 10. **Tickets are read when the user names them, otherwise after a question.** Only what the user has typed counts (`Agent.turns`), not what a file or another ticket mentions. Projects the admin has not listed are refused before anything is sent, and their titles are left out of links and searches.
 11. **Nothing is stored by default:** no conversations, no input history, no telemetry.
+
+## When things go wrong
+
+- **Requests:** the SDKs try overloaded servers again; `Agent.recover()` handles broken streams and full contexts; `Watch` in `agent/requests.ts` notices silent servers.
+- **Tools** never throw: whatever goes wrong becomes a result the model can react to (`ToolRunner.run()`).
+- **Patterns written by the model** run through `limited()`, because one bad regular expression would freeze everything. KODO's own text functions must take time in proportion to the text; `failures.test.ts` checks that.
+- **Faults in KODO:** one in a key is shown and the conversation goes on (`Tui.onKey()`); anything else ends in `crashed()` in `index.ts`, which gives the terminal back first.
 
 ## Common changes
 
@@ -113,7 +120,9 @@ None of them contacts a real model. `test/helpers.ts` has a provider that plays 
 | `features.test.ts`, `interaction.test.ts`, `small.test.ts` | commands and the agent's behavior |
 | `agents.test.ts`, `skills.test.ts` | sub-agents, skills |
 | `youtrack.test.ts` | tickets: what is read, who may read what, policy, setup |
-| `comfort.test.ts` | "always" rules, live output, parallel reading, `/doctor` |
+| `rules.test.ts` | what runs without a question, with a long list of tricks |
+| `failures.test.ts` | servers, patterns, files, settings and KODO itself failing |
+| `comfort.test.ts` | "always", live output, parallel reading, `/doctor` |
 | `keys.test.ts`, `select.test.ts`, `screen.test.ts` | full screen: keys, mouse, every window size |
 | `steps.test.ts` | task list, progress, sidebar, `/yolo`, readable colors in every theme |
 | `ui.test.ts` | wrapping, tables, translations, help |

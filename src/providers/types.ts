@@ -48,7 +48,8 @@ export interface Provider {
   /** shown to the user, e.g. "Firmen-KI" for a custom provider */
   label: string;
   defaultModel: string;
-  complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion>;
+  /** `alive` is called with every piece that arrives, so a silent server can be told from a busy one. */
+  complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal, alive?: () => void): Promise<Completion>;
   /** true for errors worth one automatic retry (dropped connection, unparseable tool JSON). */
   isRetryable(err: unknown): boolean;
   isAbort(err: unknown): boolean;

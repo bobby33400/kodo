@@ -111,7 +111,7 @@ npm test
 npm pack
 ```
 
-Das Paket enthält keinen API-Key und keine Einstellungen. Bei der Installation lädt npm drei Pakete und deren Abhängigkeiten aus der npm-Registry nach: `@anthropic-ai/sdk`, `openai` und `zod`.
+Das Paket enthält keinen API-Key und keine Einstellungen. Die drei Bibliotheken, die KODO braucht (`@anthropic-ai/sdk`, `openai`, `zod`), liegen mit im Paket, genau in den getesteten Versionen. Bei der Installation wird deshalb nichts aus dem Internet geladen.
 
 ### 2. Freigabeliste einrichten
 
@@ -141,7 +141,7 @@ Inhalt, mit euren Werten:
   "allowHistory": false,
   "denyCommands": ["git push *"],
   "youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC", "DEF"] },
-  "latestVersion": "0.11.0",
+  "latestVersion": "0.12.0",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```
@@ -209,6 +209,9 @@ Als Erstes immer `kodo doctor` ausführen.
 | Modell nicht verfügbar | Der Server ist nicht erreichbar oder kennt das Modell nicht. VPN prüfen. KODO wechselt absichtlich nicht auf ein anderes Modell. |
 | Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
 | Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |
+| „kodo ist abgestürzt“ | Bitte die angezeigten Zeilen weitergeben, mit dem, was du zuletzt getan hast. Danach KODO neu starten |
+| „braucht lange, noch nichts angekommen“ | Der KI-Server ist langsam oder überlastet. Warten oder mit Esc abbrechen |
+| „ist kein Projekt, sondern dein persönlicher Ordner“ | KODO beenden, mit `cd` in den Projektordner wechseln und neu starten |
 | Anzeige ist durcheinander | Strg+L zeichnet neu |
 | Seitenleiste mit den Schritten fehlt | Strg+B blendet sie ein. Das Fenster braucht mindestens 80 Spalten. |
 | Markierter Text landet nicht in der Zwischenablage | `/copy` nutzen, oder beim Markieren die Option-Taste (je nach Terminal Fn) halten und normal kopieren |

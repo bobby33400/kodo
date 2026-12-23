@@ -7,7 +7,7 @@ import { tr } from "./i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
-import { Agent, fmtTokens, type Prepared } from "./agent.ts";
+import { Agent, YES, askUser, fmtTokens, isYes, type Prepared } from "./agent.ts";
 import type { KodoConfig } from "./config.ts";
 import { saveSession, listSessions, storage, type Session } from "./session.ts";
 import { UnavailableError } from "./agent.ts";
@@ -15,11 +15,12 @@ import { PolicyError } from "./policy.ts";
 import { runCommand, headTail } from "./exec.ts";
 import { commandSuggestions, findCommand, loadCustomCommands, type CommandContext } from "./commands.ts";
 import { FileIndex, expandMentions, loadImage } from "./files.ts";
-import { cleanLine } from "./safety.ts";
+import { cleanLine, isPersonalFolder } from "./safety.ts";
 import { fmtBytes, type FlowRecord } from "./dataflow.ts";
 import { loadSkills, originText, skillText, type Skill } from "./skills.ts";
 import type { SuggestionResult } from "./menu.ts";
 import { MarkdownStream } from "./markdown.ts";
+import { shortDir } from "./tui/style.ts";
 import { c, out, section, hasActivityBar, toolLabel, flowLine } from "./ui.ts";
 
 const KODO_HOME = process.env.KODO_HOME ?? nodePath.join(os.homedir(), ".kodo");
@@ -40,6 +41,8 @@ export class App {
   onChange: () => void = () => {};
   /** called by /exit */
   onExit: () => void = () => {};
+  /** kodo may work here: it is a project, or the user has said so */
+  private folderConfirmed: boolean;
   /** print cost/context after each answer (the full-screen UI shows it in its status bar instead) */
   printStatus = true;
 
@@ -47,7 +50,9 @@ export class App {
     this.agent = agent;
     this.root = root;
     this.files = new FileIndex(root);
-    void this.files.refresh();
+    this.folderConfirmed = agent.opts.anyFolder === true || !isPersonalFolder(root);
+    // not before the user has agreed: even listing the names would make macOS ask for access
+    if (this.folderConfirmed) void this.files.refresh();
     const ctx: CommandContext = {
       agent,
       root,
@@ -103,7 +108,18 @@ export class App {
   }
 
   suggestions(line: string): SuggestionResult | null {
-    return (this.busy ? null : commandSuggestions(this.ctx, line)) ?? this.files.suggest(line);
+    return (this.busy ? null : commandSuggestions(this.ctx, line)) ?? (this.folderConfirmed ? this.files.suggest(line) : null);
+  }
+
+  /** In the user's own folder kodo could read everything private, so it asks before the first message. */
+  private async confirmFolder(): Promise<boolean> {
+    if (this.folderConfirmed) return true;
+    out(c.yellow(tr`\n⚠ ${shortDir(this.root)} ist kein Projekt, sondern dein persönlicher Ordner. kodo könnte hier alles lesen: Dokumente, Bilder, Nachrichten.\n`));
+    const options = [{ key: "n", text: tr`Nein, ich starte kodo in meinem Projektordner` }, { key: YES, text: tr`Ja, hier arbeiten` }];
+    const answer = await askUser(this.agent.opts.ask!, { label: tr`Hier arbeiten?`, options, other: tr`y oder n`, kind: "input" }).catch(() => "");
+    this.folderConfirmed = isYes(answer.trim().toLowerCase());
+    if (!this.folderConfirmed) out(c.gray(tr`Nichts gesendet. Beenden mit /exit, dann: cd <projektordner> und kodo\n`));
+    return this.folderConfirmed;
   }
 
   toggleMode() {
@@ -222,6 +238,10 @@ export class App {
 
   /** `skill` goes in front of the message as it is; "@" in it is not a file. */
   async send(text: string, typed = true, skill?: Skill) {
+    if (!(await this.confirmFolder())) {
+      this.raw = null;
+      return;
+    }
     const signal = this.begin();
     const agent = this.agent;
     try {

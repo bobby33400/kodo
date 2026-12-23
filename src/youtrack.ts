@@ -327,17 +327,39 @@ function commentText(comments: Comment[], room: number, from?: number): string {
 
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " };
 
-/** Texts are Markdown, except those from before YouTrack used it: they arrive as HTML. */
+/** Texts are Markdown, except those from before YouTrack used it: they arrive as HTML. Read in one pass, so no text can make it slow. */
 export function plainText(text: string): string {
   if (!/^\s*<div class="wiki text/.test(text)) return text;
-  return text
-    .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/g, (_, code: string) => `\n\`\`\`\n${code.replace(/<br\s*\/?>/g, "\n")}\n\`\`\`\n`)
-    .replace(/<code[^>]*>([\s\S]*?)<\/code>/g, "`$1`")
-    .replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g, (link, to: string, name: string) => (/data-user-id/.test(link) || name === to ? name : `${name} (${to})`))
-    .replace(/<li[^>]*>/g, "\n- ")
-    .replace(/<br\s*\/?>|<\/(p|div|h\d|tr|ul|ol|blockquote)>/g, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&(#\d+|#x[\da-f]+|\w+);/gi, (whole, name: string) => {
+  const out: string[] = [];
+  /** open link: its address, and where its text begins in `out` */
+  let link: { to: string; from: number } | null = null;
+  let inPre = false;
+  for (let pos = 0; pos < text.length; ) {
+    const open = text.indexOf("<", pos);
+    const close = open < 0 ? -1 : text.indexOf(">", open);
+    if (close < 0) {
+      out.push(text.slice(pos));
+      break;
+    }
+    out.push(text.slice(pos, open));
+    pos = close + 1;
+    const tag = text.slice(open + 1, close);
+    const name = tag.match(/^\/?\w+/)?.[0].toLowerCase() ?? "";
+    if (name === "pre" || name === "/pre") {
+      inPre = name === "pre";
+      out.push("\n```\n");
+    } else if (/^\/?code$/.test(name)) out.push(inPre ? "" : "`");
+    else if (name === "li") out.push("\n- ");
+    else if (/^(br|\/(p|div|h\d|tr|ul|ol|blockquote))$/.test(name)) out.push("\n");
+    else if (name === "a") link = { to: /data-user-id/.test(tag) ? "" : (tag.match(/href="([^"]*)"/)?.[1] ?? ""), from: out.length };
+    else if (name === "/a" && link) {
+      if (link.to && out.slice(link.from).join("") !== link.to) out.push(` (${link.to})`);
+      link = null;
+    }
+  }
+  return out
+    .join("")
+    .replace(/&(#\d{1,7}|#x[\da-f]{1,6}|\w{1,10});/gi, (whole, name: string) => {
       if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
       const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
       return code <= 0x10ffff ? String.fromCodePoint(code) : whole;

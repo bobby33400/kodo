@@ -41,7 +41,7 @@ import { checkOff } from "./agent/tasks.ts";
 import { UsageMeter, fmtTokens } from "./agent/usage.ts";
 
 export * from "./agent/types.ts";
-export { YES, askUser } from "./agent/approvals.ts";
+export { YES, askUser, isYes } from "./agent/approvals.ts";
 export { UnavailableError } from "./agent/requests.ts";
 export { fmtTokens } from "./agent/usage.ts";
 
@@ -106,7 +106,7 @@ export class Agent {
     this.session = session;
     this.opts = opts;
     this.provider = opts.provider;
-    this.approvals = new Approvals(opts);
+    this.approvals = new Approvals(opts, () => this.root);
     this.instructions = new Instructions(() => this.root, () => this.canReadTickets);
     this.changes = new ChangeLog(() => this.root, {
       add: (note) => this.addContext(note),
@@ -507,6 +507,7 @@ export class Agent {
       out(c.yellow(tr`\n↻ Verbindung/Tool-Eingabe fehlerhaft, neuer Versuch …\n`));
       return "again";
     }
+    if (this.provider.isRetryable(err)) throw new Error(tr`Die Verbindung zu ${this.provider.label} bricht immer wieder ab (${(err as Error).message}). Die Unterhaltung ist noch da: „weiter“ versucht es noch einmal.`);
     throw err;
   }
 
@@ -539,6 +540,8 @@ export class Agent {
     // the content goes back unchanged, including thinking
     this.messages.push({ role: "assistant", content });
     if (paused) return true;
+    if (stopReason === "max_tokens") out(c.yellow(tr`\n⚠ Die Antwort ist am Limit des Servers abgeschnitten. Mit „weiter“ geht sie weiter.\n`));
+    else if (!calls.length && !content.some((b) => b.type === "text" && b.text.trim())) out(c.yellow(tr`\n⚠ ${this.provider.label} hat nichts geantwortet. Frag noch einmal oder formuliere es anders.\n`));
     return calls.length ? this.runCalls(calls, work) : this.check(work);
   }
 

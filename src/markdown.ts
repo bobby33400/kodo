@@ -15,6 +15,7 @@ import { clean } from "./safety.ts";
 import { getSink, outRaw, type Sink } from "./ui.ts";
 
 const ESC = "\x1b[";
+const MAX_INLINE = 4000;
 const style = {
   bold: (s: string) => `${ESC}1m${s}${ESC}22m`,
   italic: (s: string) => `${ESC}3m${s}${ESC}23m`,
@@ -28,6 +29,8 @@ const style = {
 
 /** Inline Markdown: `code`, **bold**, *italic*, ~~strike~~, [links](url). */
 export function renderInline(text: string): string {
+  // no sentence is that long; looking for pairs of * in it would take ages
+  if (text.length > MAX_INLINE) return text;
   const parts = text.split(/(`+[^`]+?`+)/);
   return parts
     .map((part) => {

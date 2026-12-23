@@ -648,7 +648,7 @@ export async function loadCustomCommands(root: string, skills: Skill[] = []): Pr
 
 /** Fenced code blocks of an answer. */
 export function codeBlocks(text: string): { lang: string; text: string }[] {
-  return [...text.matchAll(/^([ \t]*)(```+|~~~+)([^\n`]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm)].map((m) => ({
+  return [...text.matchAll(/^([ \t]*)(`{3,9}|~{3,9})([^\n`]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm)].map((m) => ({
     lang: m[3]!.trim().split(/\s/)[0] ?? "",
     text: m[4]!.replace(/\n$/, "").split("\n").map((l) => (l.startsWith(m[1]!) ? l.slice(m[1]!.length) : l)).join("\n"),
   }));

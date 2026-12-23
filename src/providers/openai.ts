@@ -53,14 +53,14 @@ export class OpenAIProvider implements Provider {
     const baseURL = opts.baseURL ?? env.OPENAI_BASE_URL;
     // Local servers like Ollama need no key, but the SDK insists on one.
     const apiKey = opts.apiKey ?? env.OPENAI_API_KEY ?? (baseURL ? "local" : undefined);
-    this.client = new OpenAI({ apiKey, baseURL, fetch: opts.fetch ?? directFetch });
+    this.client = new OpenAI({ apiKey, baseURL, fetch: opts.fetch ?? directFetch, logLevel: "off" }); // its messages would end up in the middle of the screen
   }
 
   /**
    * Send the conversation and pass the answer on while it arrives. Collects tool
    * calls, which come in pieces, and returns everything in Anthropic's format.
    */
-  async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion> {
+  async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal, alive?: () => void): Promise<Completion> {
     const tools: ChatTool[] = args.tools.map((t) => ({
       type: "function",
       function: { name: t.name, description: t.description ?? "", parameters: t.input_schema as Record<string, unknown> },
@@ -110,6 +110,7 @@ export class OpenAIProvider implements Provider {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
     for await (const chunk of stream) {
+      alive?.();
       if (chunk.usage) {
         const cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
         usage.input = chunk.usage.prompt_tokens - cached;

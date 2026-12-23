@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import nodePath from "node:path";
 import { kodoHome } from "./config.ts";
+import { tr } from "./i18n.ts";
+import { c, out } from "./ui.ts";
 
 export interface Prefs {
   theme?: string;
@@ -21,16 +23,27 @@ export interface Prefs {
 
 const file = () => nodePath.join(kodoHome(), "ui.json");
 
+/** what could not be written, e.g. because the disk is full; holds until kodo ends */
+let unsaved: Prefs = {};
+
 export function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(fs.readFileSync(file(), "utf8")) as Prefs;
-    return p && typeof p === "object" ? p : {};
+    return p && typeof p === "object" ? { ...p, ...unsaved } : unsaved;
   } catch {
-    return {};
+    return unsaved;
   }
 }
 
+/** Never throws: a setting that cannot be saved still holds for this session, and the user is told. */
 export function savePrefs(change: Prefs) {
-  fs.mkdirSync(kodoHome(), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify({ ...loadPrefs(), ...change }, null, 2) + "\n");
+  const next = { ...loadPrefs(), ...change };
+  try {
+    fs.mkdirSync(kodoHome(), { recursive: true });
+    fs.writeFileSync(file(), JSON.stringify(next, null, 2) + "\n");
+    unsaved = {};
+  } catch (e) {
+    unsaved = { ...unsaved, ...change };
+    out(c.yellow(tr`⚠ Gilt nur bis zum Beenden, Speichern ging nicht: ${(e as Error).message}\n`));
+  }
 }

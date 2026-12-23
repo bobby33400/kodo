@@ -34,6 +34,7 @@ export class AnthropicProvider implements Provider {
       ...(this.opts.baseURL ? { baseURL: this.opts.baseURL } : {}),
       ...(this.opts.apiKey ? { apiKey: this.opts.apiKey } : {}),
       fetch: this.opts.fetch ?? directFetch,
+      logLevel: "off", // its messages would end up in the middle of the screen
     }));
   }
 
@@ -42,7 +43,7 @@ export class AnthropicProvider implements Provider {
   }
 
   /** Send the conversation and pass the answer on while it arrives. */
-  async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal): Promise<Completion> {
+  async complete(args: CompleteArgs, ui: StreamUI, signal: AbortSignal, alive?: () => void): Promise<Completion> {
     const stream = this.client.beta.messages.stream(
       {
         model: args.model,
@@ -58,6 +59,7 @@ export class AnthropicProvider implements Provider {
       { signal },
     );
     stream.on("streamEvent", (event) => {
+      alive?.();
       if (event.type === "content_block_start") {
         const b = event.content_block;
         if (b.type === "thinking") ui.thinkingStart();

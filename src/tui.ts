@@ -141,6 +141,8 @@ export class Tui {
 
   /** Run until the user exits. */
   start(): Promise<void> {
+    // warnings of Node and libraries would end up in the middle of the screen
+    process.removeAllListeners("warning");
     this.connect();
     this.terminal.open();
     this.listen();
@@ -229,8 +231,14 @@ export class Tui {
     this.scheduleRender();
   }
 
+  /** A fault in one key must not take the conversation with it. */
   onKey(text: string | undefined, key: Key) {
-    handleKey(this, text, key);
+    try {
+      handleKey(this, text, key);
+    } catch (e) {
+      this.transcript.section("plain");
+      this.transcript.write(c.red(tr`\n✖ Interner Fehler, bitte melden: ${(e as Error).message}\n`));
+    }
   }
 
   /** Ctrl+C: ends whatever is going on; with nothing going on it clears the input, then quits. */

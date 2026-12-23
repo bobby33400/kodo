@@ -10,6 +10,7 @@ import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { resolveInside, isSensitiveFile, relPath } from "./safety.ts";
 import { runCommand, execText } from "./exec.ts";
+import { TookTooLong, limited } from "./limited.ts";
 import { lineCount } from "./text.ts";
 import { gitFiles, isGitRepo, uncommitted } from "./git.ts";
 import { skillFile, skillText, type Skill } from "./skills.ts";
@@ -19,6 +20,8 @@ import { hitList, type YouTrack } from "./youtrack.ts";
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 
 const MAX_OUTPUT = 30_000;
+/** Bigger files would fill the memory. */
+const MAX_READ_BYTES = 100_000_000;
 const IGNORED_DIRS = new Set([".git", "node_modules", "dist", "build", ".next", ".venv", "__pycache__", ".cache"]);
 
 export interface ToolContext {
@@ -76,7 +79,10 @@ const readFile = tool({
   },
   describe: (i) => i.path,
   async run(i, ctx) {
-    const buf = await fs.readFile(await resolveInside(ctx.root, i.path));
+    const path = await resolveInside(ctx.root, i.path);
+    const { size } = await fs.stat(path);
+    if (size > MAX_READ_BYTES) throw new Error(tr`${i.path} ist mit ${Math.round(size / 1e6)} MB zu groß zum Lesen. Mit grep durchsuchen, oder mit bash einen Teil ausgeben.`);
+    const buf = await fs.readFile(path);
     if (buf.subarray(0, 8000).includes(0)) throw new Error(tr`${i.path} ist keine Textdatei (${buf.length} Bytes). Bilder kann der Benutzer mit @ anhängen.`);
     const text = buf.toString("utf8");
     const lines = text.replace(/\n$/, "").split("\n");
@@ -260,16 +266,35 @@ export async function* projectFiles(dir: string): AsyncGenerator<string> {
 /** Files handled at the same time: waiting for the disk one by one is what makes a search slow. */
 const GROUP_SIZE = 64;
 
-async function* inGroups(files: Iterable<string> | AsyncIterable<string>, wanted: (file: string) => boolean = () => true): AsyncGenerator<string[]> {
+async function* inGroups(files: Iterable<string> | AsyncIterable<string>, size = GROUP_SIZE): AsyncGenerator<string[]> {
   let group: string[] = [];
   for await (const file of files) {
-    if (!wanted(file)) continue;
     group.push(file);
-    if (group.length < GROUP_SIZE) continue;
+    if (group.length < size) continue;
     yield group;
     group = [];
   }
   if (group.length) yield group;
+}
+
+/** Time for checking one group with a pattern, in ms: a fixed part, and more for more text. */
+const PATTERN_MS = 700;
+const PATTERN_MS_PER_MB = 30;
+
+/** Use a pattern of the model. One that would run forever becomes an error it can react to. */
+function withPattern<T>(pattern: string, work: () => T, chars = 0): T {
+  try {
+    return limited(work, PATTERN_MS + (chars / 1e6) * PATTERN_MS_PER_MB);
+  } catch (e) {
+    if (!(e instanceof TookTooLong)) throw e;
+    throw new Error(tr`Das Suchmuster ist zu aufwendig und wurde abgebrochen: ${pattern.slice(0, 200)} – einfacher formulieren, ohne Wiederholungen in Wiederholungen wie (a+)+`);
+  }
+}
+
+/** Files whose path, seen from `base`, fits a file pattern. */
+async function* matching(files: Iterable<string> | AsyncIterable<string>, base: string, pattern: string): AsyncGenerator<string> {
+  const re = globToRegExp(pattern);
+  for await (const group of inGroups(files, 2000)) yield* withPattern(pattern, () => group.filter((f) => re.test(relPath(base, f))));
 }
 
 // a file pattern such as "src/*.ts" as a regular expression; "**" also matches folders
@@ -311,11 +336,9 @@ const glob = tool({
   describe: (i) => i.pattern,
   async run(i, ctx) {
     const base = await resolveInside(ctx.root, i.path ?? ".");
-    const re = globToRegExp(i.pattern);
     const hits: string[] = [];
-    for await (const f of projectFiles(base)) {
-      const rel = nodePath.relative(base, f).split(nodePath.sep).join("/");
-      if (re.test(rel)) hits.push(nodePath.relative(ctx.root, f));
+    for await (const f of matching(projectFiles(base), base, i.pattern)) {
+      hits.push(nodePath.relative(ctx.root, f));
       if (hits.length >= 500) break;
     }
     return hits.length ? hits.sort().join("\n") : tr`Keine Treffer`;
@@ -323,6 +346,8 @@ const glob = tool({
 });
 
 // ---------------------------------------------------------------- grep
+const MAX_HITS = 300;
+
 const grep = tool({
   name: "grep",
   mutating: false,
@@ -349,34 +374,39 @@ const grep = tool({
   describe: (i) => `/${i.pattern}/${i.include ? " in " + i.include : ""}`,
   async run(i, ctx) {
     const re = new RegExp(i.pattern, i.ignore_case ? "i" : "");
-    const filter = i.include ? globToRegExp(i.include) : null;
     const base = await resolveInside(ctx.root, i.path ?? ".");
     const stat = await fs.stat(base);
-    const files: AsyncIterable<string> | string[] = stat.isFile() ? [base] : projectFiles(base);
+    const all: AsyncIterable<string> | string[] = stat.isFile() ? [base] : projectFiles(base);
+    const files = i.include ? matching(all, ctx.root, i.include) : all;
     /** text of a file, "secret", or null for binary and unreadable ones */
     const load = async (file: string) => {
       if (!stat.isFile() && (await isSensitiveFile(ctx.root, file))) return { file, secret: true };
+      const { size } = await fs.stat(file).catch(() => ({ size: 0 }));
+      if (size > MAX_READ_BYTES) return { file, big: true };
       const buf = await fs.readFile(file).catch(() => null);
       return { file, text: buf && !buf.subarray(0, 8000).includes(0) ? buf.toString("utf8") : null };
     };
-    const wanted = (file: string) => !filter || filter.test(relPath(ctx.root, file));
     const hits: string[] = [];
     let secret = 0;
-    outer: for await (const group of inGroups(files, wanted)) {
-      for (const { file, text, secret: hidden } of await Promise.all(group.map(load))) {
-        if (hidden) secret++;
-        if (!text) continue;
-        const lines = text.split("\n");
-        for (let n = 0; n < lines.length; n++) {
-          if (!re.test(lines[n]!)) continue;
-          hits.push(`${nodePath.relative(ctx.root, file)}:${n + 1}: ${lines[n]!.slice(0, 300)}`);
-          if (hits.length >= 300) break outer;
-        }
+    let big = 0;
+    /** Add the matching lines of a file. */
+    const search = (file: string, text: string) => {
+      const lines = text.split("\n");
+      for (let n = 0; n < lines.length && hits.length < MAX_HITS; n++) {
+        if (re.test(lines[n]!)) hits.push(`${nodePath.relative(ctx.root, file)}:${n + 1}: ${lines[n]!.slice(0, 300)}`);
       }
-      if (ctx.signal.aborted) break;
+    };
+    for await (const group of inGroups(files)) {
+      const loaded = await Promise.all(group.map(load));
+      secret += loaded.filter((f) => f.secret).length;
+      big += loaded.filter((f) => f.big).length;
+      const chars = loaded.reduce((sum, f) => sum + (f.text?.length ?? 0), 0);
+      withPattern(i.pattern, () => loaded.forEach((f) => f.text && search(f.file, f.text)), chars);
+      if (ctx.signal.aborted || hits.length >= MAX_HITS) break;
     }
     const note = secret ? tr`\n[${count(secret, tr`geschützte Datei`, tr`geschützte Dateien`)} mit möglichen Geheimnissen nicht durchsucht]` : "";
-    return (hits.length ? truncate(hits.join("\n")) : tr`Keine Treffer`) + note;
+    const tooBig = big ? tr`\n[${count(big, tr`zu große Datei`, tr`zu große Dateien`)} nicht durchsucht]` : "";
+    return (hits.length ? truncate(hits.join("\n")) : tr`Keine Treffer`) + note + tooBig;
   },
 });
 

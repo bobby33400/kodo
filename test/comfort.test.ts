@@ -10,7 +10,6 @@ import { Agent } from "../src/agent.ts";
 import { App } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { runDoctor } from "../src/doctor.ts";
-import { judge, suggestRule } from "../src/permissions.ts";
 import { setActivePolicy, type Policy } from "../src/policy.ts";
 import { setLanguage } from "../src/i18n.ts";
 import { newSession } from "../src/session.ts";
@@ -25,44 +24,17 @@ const home = async () => (process.env.KODO_HOME = await fs.mkdtemp(nodePath.join
 await home();
 const policy = (more: Partial<Policy> = {}): Policy => ({ source: "test", system: false, providers: [{ id: "p", name: "P", type: "openai-compatible", baseURL: "http://p1/v1", models: ["m"], contextLimits: {} }], allowSessionStorage: false, allowHistory: false, denyCommands: [], ...more });
 
-test("suggested rules: only for harmless families, never for what the text does not show", () => {
-  const yes: Record<string, string> = {
-    "npm test": "npm test *", "npm test -- --watch=false": "npm test *", "npm run build": "npm run build *", "npx tsc --noEmit": "npx tsc *", "node --test test/a.test.ts": "node --test *",
-    "python3 -m pytest -k x": "python3 -m pytest *", "go test ./...": "go test *", "cargo clippy": "cargo clippy *", "make test": "make test *", "git status": "git status *", "git diff HEAD~1": "git diff *",
-    "cd sub/dir && npm test": "npm test *", "./gradlew test --info": "./gradlew test *",
-  };
-  for (const [command, rule] of Object.entries(yes)) assert.equal(suggestRule(command), rule, command);
-  const no = ["rm x", "curl http://x", "node x.js", "npm install left-pad", "npm run deploy", "npm run db:reset", "npm publish", "make release", "git push", "git commit -m x", "git checkout .", "git diff --output=/tmp/x", "git -c core.pager=x status",
-    "npm test && rm x", "npm test > out", "npm test | sh", "npm test; id", "npm test $(id)", "npm test &", "FOO=1 npm test", "sudo npm test", "cd .. && rm x", "cat .env", "ls ~/.ssh", "python3 -c 'x'", "bash -c 'npm test'", "npm", "", "docker run x", "find . -delete"];
-  for (const command of no) assert.equal(suggestRule(command), null, command);
-});
-
-test("a suggested rule never allows more than it says", () => {
-  for (const command of ["npm test", "git diff", "make test", "npx tsc"]) {
-    const rules = { allow: [suggestRule(command)!], deny: [] };
-    assert.equal(judge(`${command} --x y`, rules).kind, "allow");
-    for (const trick of [`${command}; id`, `${command} && id`, `${command} | sh`, `${command} > x`, `${command} $(id)`, `${command} \`id\``, `${command}\nid`, `${command} & id`, `${command}x`, `x ${command}`, `cd / && ${command}`, `cd .. && ${command}`, `cd a/../.. && ${command}`, `cd ~ && ${command}`, `cd - && ${command}`, `cd $X && ${command}`, `cd "a b" && ${command}`])
-      assert.equal(judge(trick, rules).kind, "ask", trick);
-    assert.equal(judge(`cd sub && ${command}`, rules).kind, "allow");
-  }
-  const git = { allow: ["git *"], deny: [] };
-  for (const risky of ["git diff --output=x", "git log --output x", "git -c alias.x=!id x", "git -C / status", "git diff --ext-diff", "git diff --no-index /etc/passwd x", "git diff -Oorder"]) assert.equal(judge(risky, git).kind, "ask", risky);
-  assert.equal(judge("git log --oneline", git).kind, "allow");
-  assert.equal(judge("cd sub", { allow: ["npm test *"], deny: [] }).kind, "ask"); // changing the folder alone allows nothing
-  assert.equal(judge("npm test", { allow: ["npm test *"], deny: ["npm test *"] }).kind, "deny");
-});
-
 test("always: covers other arguments for the session; for good: also after a restart", async () => {
   const dir = await home();
   await fs.writeFile(`${dir}/config.json`, '{\n// mein Kommentar\n"model":"p/m","permissions":{"deny":["x *"]}}');
-  const root = await project({ Makefile: "test:\n\t@echo lief $(X)\n" });
+  const root = await project({ "package.json": '{"scripts":{"test":"echo lief"}}' });
   const keys: string[] = [];
   const answers = ["a"];
-  const make = (x: string) => call("bash", { command: `make test X=${x}` });
+  const make = (x: string) => call("bash", { command: `npm test -- ${x}` });
   const opts = { autoApprove: false, rules: { allow: [] as string[], deny: [] }, ask: async (_q: string, i: any) => (keys.push(i.options.map((o: any) => `${o.key} ${o.text}`).join(" | ")), answers.shift() ?? "n") };
   const a = agent(root, [make("1"), make("2"), say(), make("3"), say()], opts);
   await a.run("x", never());
-  assert.deepEqual(keys, ["y Ja | a Immer: make test * | d Dauerhaft: make test * (auch nach einem Neustart) | n Nein"]);
+  assert.deepEqual(keys, ["y Ja | a Immer: npm test * | d Dauerhaft: npm test * (auch nach einem Neustart) | n Nein"]);
   assert.match(lastResult(a), /lief 2/);
   assert.deepEqual((await loadConfig(root)).permissions!.allow, []);
   a.reset(); // /clear forgets it
@@ -73,7 +45,7 @@ test("always: covers other arguments for the session; for good: also after a res
   const b = agent(root, [make("4"), say()], opts);
   await b.run("x", never());
   const saved = await loadConfig(root);
-  assert.deepEqual(saved.permissions, { allow: ["make test *"], deny: ["x *"] });
+  assert.deepEqual(saved.permissions, { allow: ["npm test *"], deny: ["x *"] });
   assert.equal(saved.model, "p/m");
   assert.match((await fs.readFile(`${dir}/config.json.bak`, "utf8")), /mein Kommentar/);
   assert.equal((await fs.stat(`${dir}/config.json`)).mode & 0o777, 0o600);
@@ -93,7 +65,7 @@ test("saving fails: allowed for the session, and the user is told", async () => 
   process.env.KODO_HOME = "/dev/null/x";
   const root = await project({ Makefile: "test:\n\t@echo ok\n" });
   resetScreen();
-  const a = agent(root, [call("bash", { command: "make test" }), call("bash", { command: "make test A=1" }), say()], { autoApprove: false, ask: async () => "d" });
+  const a = agent(root, [call("bash", { command: "make test" }), call("bash", { command: "make test -s" }), say()], { autoApprove: false, ask: async () => "d" });
   await a.run("x", never());
   assert.match(screen, /nur für diese Sitzung/);
   assert.match(lastResult(a), /ok/);

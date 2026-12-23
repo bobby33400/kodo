@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -9,6 +10,9 @@ import { setSink } from "../src/ui.ts";
 
 /** Empty settings folder, so the user's own settings neither matter nor change. */
 process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-home-"));
+/** folders of this test file, removed at the end */
+const made = [process.env.KODO_HOME];
+process.on("exit", () => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 export let screen = "";
 export const resetScreen = () => (screen = "");
@@ -16,6 +20,7 @@ setSink({ write: (s) => void (screen += s.replace(/\x1b\[[0-9;]*m/g, "")) });
 
 export async function project(files: Record<string, string> = {}, git = false): Promise<string> {
   const root = await fs.realpath(await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-test-")));
+  made.push(root);
   for (const [p, text] of Object.entries(files)) {
     await fs.mkdir(nodePath.dirname(nodePath.join(root, p)), { recursive: true });
     await fs.writeFile(nodePath.join(root, p), text);

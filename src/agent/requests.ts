@@ -7,7 +7,7 @@ import { tr } from "../i18n.ts";
 import { describeFlow, type FlowRecord } from "../dataflow.ts";
 import { activePolicy, checkRequest, PolicyError } from "../policy.ts";
 import type { CompleteArgs, Completion, Provider, StreamUI } from "../providers/types.ts";
-import { flowLine } from "../ui.ts";
+import { flowLine, waitingNote } from "../ui.ts";
 
 /** The chosen model could not be reached. The request is not sent anywhere else. */
 export class UnavailableError extends Error {
@@ -39,7 +39,52 @@ export interface RequestInfo {
   show?: (record: FlowRecord) => void;
 }
 
+/** Without anything from the server for so long, the user gets a note … */
+const NOTE_AFTER_MS = 30_000;
+/** … and after this time the request is given up. Models may think for minutes without sending anything. */
+const STOP_AFTER_MS = 10 * 60_000;
+
+/** Watches a request: `alive` has to be called with everything that arrives. */
+class Watch {
+  private last = Date.now();
+  private noted = false;
+  private timer: NodeJS.Timeout;
+  private stop = new AbortController();
+  readonly signal: AbortSignal;
+
+  constructor(who: string, signal: AbortSignal, times: { note: number; stop: number }) {
+    this.signal = AbortSignal.any([signal, this.stop.signal]);
+    this.timer = setInterval(() => {
+      const quiet = Date.now() - this.last;
+      if (quiet >= times.stop) this.stop.abort();
+      else if (quiet >= times.note && !this.noted) {
+        this.noted = true;
+        waitingNote(tr`${who} braucht lange, noch nichts angekommen`);
+      }
+    }, Math.min(1000, times.note));
+  }
+
+  alive = () => {
+    this.last = Date.now();
+    if (this.noted) waitingNote(null);
+    this.noted = false;
+  };
+
+  /** true = given up because nothing came */
+  get gaveUp() {
+    return this.stop.signal.aborted;
+  }
+
+  end() {
+    clearInterval(this.timer);
+    if (this.noted) waitingNote(null);
+  }
+}
+
 export class Requests {
+  /** changed by tests only */
+  static times = { note: NOTE_AFTER_MS, stop: STOP_AFTER_MS };
+
   /** every request of this run (memory only, never written to disk) */
   log: FlowRecord[] = [];
   /** per destination: message parts it has already received (to tell what is new) */
@@ -52,13 +97,18 @@ export class Requests {
 
     const { record, received } = this.record(provider, args, info);
     (info.show ?? flowLine)(record);
+    const watch = new Watch(provider.label, signal, Requests.times);
     try {
-      const answer = await provider.complete(args, ui, signal);
+      const answer = await provider.complete(args, ui, watch.signal, watch.alive);
+      if (watch.gaveUp) throw new Error("timeout");
       record.delivered = true;
       received(answer.content);
       return answer;
     } catch (err) {
+      if (watch.gaveUp && !signal.aborted) throw new UnavailableError(tr`${provider.label} hat ${Math.round(Requests.times.stop / 60_000)} Minuten lang nichts geschickt.`);
       throw explain(err, provider, signal);
+    } finally {
+      watch.end();
     }
   }
 

@@ -26,6 +26,8 @@ export interface AgentOptions {
   passEnv?: string[];
   /** own formatters: file pattern -> command */
   formatters?: Record<string, string>;
+  /** the user has named the folder explicitly (-d), so there is no question about it */
+  anyFolder?: boolean;
   /** where tickets can be read; undefined = not set up, or not allowed by the admin */
   youtrack?: YouTrackAccess;
   /** may this model of this provider be used? (for sub-agents with their own model) */

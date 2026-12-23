@@ -110,7 +110,16 @@ export function clearScreen(): boolean {
   return false;
 }
 export const section = (kind: Section) => sink.section?.(kind);
-export const activity = (text: string) => sink.activity?.(cleanLine(text));
+export function activity(text: string) {
+  current = cleanLine(text);
+  sink.activity?.(current);
+}
+let current = "";
+/** Shown instead of the activity while nothing arrives; null = it goes on. */
+export function waitingNote(text: string | null) {
+  if (sink.activity) sink.activity(text === null ? current : cleanLine(text));
+  else if (text) out(c.gray(tr`\n… ${text}. Strg+C bricht ab.\n`));
+}
 /** true when a status bar shows activity (then progress lines are not printed) */
 export const hasActivityBar = () => !!sink.activity;
 

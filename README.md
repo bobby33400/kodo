@@ -140,7 +140,7 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
 - **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen), `agent` (Sub-Agent) sowie `youtrack_read` und `youtrack_search` (Tickets lesen, suchen)
 - **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `y` ja, `a` immer (bei Dateien: alle Änderungen dieser Sitzung; bei Befehlen siehe „Immer erlauben“), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
-- **Immer erlauben:** Bei üblichen Prüf- und Build-Befehlen (`npm test`, `npm run build`, `pytest`, `git diff` …) gilt „Immer“ für den Befehl mit allen Angaben, z. B. `npm test *`. `d` merkt sich das dauerhaft in `~/.kodo/config.json`. Bei allen anderen Befehlen gilt „Immer“ nur für genau diesen Befehl.
+- **Immer erlauben:** Bei üblichen Prüf- und Build-Befehlen (`npm test`, `npm run build`, `pytest`, `git diff` …) gilt „Immer“ auch für andere harmlose Angaben, z. B. einen anderen Testnamen. Was Programme startet, Code nachlädt, aus dem Projekt herausführt oder geheime Dateien nennt, fragt kodo trotzdem nach. `d` merkt sich die Regel dauerhaft in `~/.kodo/config.json`. Bei allen anderen Befehlen gilt „Immer“ nur für genau diesen Befehl.
 - **Ausgabe live:** Während ein Befehl läuft, siehst du seine letzten Zeilen.
 - **Selbstprüfung:** `/doctor` (oder `kodo doctor`) prüft Server, Key, Modell, Git und mehr und sagt, was zu tun ist.
 - **Automatische Prüfung** nach Dateiänderungen (`/check npm test`): Schlägt sie fehl, bekommt das Modell die Ausgabe und bessert nach (höchstens 3-mal).
@@ -212,8 +212,10 @@ In `~/.kodo/config.json`:
 }
 ```
 
-- **`allow`** läuft ohne Rückfrage. `*` steht für beliebigen Text, `"npm test *"` passt auch auf `npm test`. Bei verketteten Befehlen muss jeder Teil erlaubt sein; Befehle mit Umleitung, `$(…)`, `&` u. Ä. werden immer nachgefragt.
-- `cd ordner && npm test` zählt wie `npm test`, solange der Ordner im Projekt liegt. Git-Optionen, mit denen Dateien geschrieben oder Programme gestartet werden (`--output`, `-c` …), werden trotz `allow` nachgefragt.
+- **`allow`** läuft ohne Rückfrage. `"npm test *"` passt auch auf `npm test`. Bei verketteten Befehlen muss jeder Teil erlaubt sein; Befehle mit Umleitung in eine Datei, `$(…)`, `&` u. Ä. werden immer nachgefragt.
+- **`*` steht nicht für alles.** Trotz Regel fragt kodo bei Pfaden außerhalb des Projekts, bei Dateien mit Zugangsdaten und, bei bekannten Programmen (Git, npm, make, pytest …), bei allen Optionen, die nicht als harmlos bekannt sind. `git diff *` erlaubt also `git diff --stat`, aber nicht `git diff /dev/null ~/.ssh/id_rsa`. Was du in der Regel ausschreibst, gilt: `"npm test -- --config ci.js *"`.
+- **Vorsicht mit Regeln wie `"node *"` oder `"python3 *"`:** Damit kann das Modell beliebigen Code ausführen. Dasselbe gilt praktisch, wenn du „Immer“ für alle Dateien *und* für einen Testbefehl wählst, denn Tests sind auch Programme.
+- `cd ordner && npm test` zählt wie `npm test`, solange der Ordner im Projekt liegt. `2>&1` und `| tail -50` ändern nichts an der Freigabe.
 - **`deny`** läuft nie, auch nicht mit `--yolo`. Standard ist `rm -rf *` in allen Schreibweisen; eine eigene Liste ersetzt den Standard. Admins können über `"denyCommands"` in der Richtlinie weitere sperren. Das schützt vor Versehen, ist aber keine Sandbox: Ein Skript kann mehr tun, als seine Befehlszeile zeigt.
 - **`checks`** laufen nach Dateiänderungen und brauchen wie jeder Befehl eine Freigabe. Auch eine `kodo.json` im Projekt darf sie vorschlagen – Regeln, Anbieter und `passEnv` dagegen nicht.
 - **`passEnv`**: Befehle des Modells sehen keine Umgebungsvariablen, die nach Schlüssel, Token oder Passwort aussehen. Hier stehen Ausnahmen.
@@ -323,7 +325,10 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 ## Sicherheit, Freigabeliste und Datenschutz
 
 ### Dateien mit Zugangsdaten
-`.env`, private Schlüssel, `.npmrc`, `.git/`, `.ssh/` und Ähnliches gibt kodo nur nach ausdrücklicher Freigabe an das Modell, auch mit `--yolo`. Die Suche überspringt sie. Erkannt werden sie am Namen; ein Passwort in `config.ts` erkennt kodo nicht. Ein freigegebener Shell-Befehl wie `cat .env` kann sie ebenfalls lesen.
+`.env`, `.envrc`, private Schlüssel, `.npmrc`, `.git-credentials`, `*.tfvars`, `kubeconfig`, `.git/`, `.ssh/` und Ähnliches gibt kodo nur nach ausdrücklicher Freigabe an das Modell, auch mit `--yolo`. Die Suche überspringt sie. Erkannt werden sie am Namen; ein Passwort in `config.ts` erkennt kodo nicht. Ein freigegebener Shell-Befehl wie `cat .env` kann sie ebenfalls lesen.
+
+### Dein persönlicher Ordner
+Startest du kodo nicht in einem Projekt, sondern in deinem Benutzerordner oder in „Dokumente“, „Downloads“ usw., fragt es vor der ersten Nachricht nach. Dort könnte es sonst alles Private lesen. `kodo run` arbeitet dort nur, wenn du den Ordner mit `-d` ausdrücklich nennst.
 
 ### Fremde Ordner
 Bringt ein Ordner ein eigenes `.git` mit, zum Beispiel aus einer ZIP-Datei, können darin Programme eingetragen sein (Filter, Hooks). kodo startet sie nicht. Nur bei `/commit` laufen Hooks wie gewohnt; kodo nennt sie vorher und fragt. Mit eigenen Filtern des Ordners committet kodo gar nicht. Filter aus deinen eigenen Git-Einstellungen, etwa Git LFS, funktionieren weiter.
@@ -441,6 +446,24 @@ Tippe `/` für das Menü. Übersicht:
 
 Bei `kodo run` ohne `--yolo` werden alle Schreib- und Shell-Aufrufe abgelehnt (es gibt dort niemanden, der zustimmen könnte).
 
+## Wenn etwas schiefgeht
+
+| Was passiert | Was kodo tut |
+|---|---|
+| KI-Server überlastet, startet neu oder ist nicht erreichbar | drei Versuche, dann eine klare Meldung; „weiter“ setzt die Arbeit fort |
+| Server antwortet nicht | Hinweis nach 30 Sekunden, Esc bricht ab; nach 10 Minuten bricht kodo selbst ab |
+| Verbindung reißt mitten in der Antwort ab | neuer Versuch; ein halber Werkzeug-Aufruf wird nie ausgeführt |
+| Antwort abgeschnitten oder leer | kodo sagt es |
+| Unterhaltung zu lang für das Modell | kodo fasst sie zusammen und macht weiter |
+| Befehl hängt | nach 2 Minuten beendet, mit allem, was er gestartet hat |
+| Suchmuster zu aufwendig, Datei über 100 MB | wird abgebrochen; das Modell erfährt den Grund |
+| Datei wurde inzwischen von dir geändert | wird nicht überschrieben |
+| Einstellungen lassen sich nicht speichern | sie gelten bis zum Beenden, mit Hinweis |
+| `config.json` ist fehlerhaft | kodo startet nicht und nennt Datei und Fehler |
+| kodo selbst stürzt ab | gibt das Terminal zurück und zeigt eine Meldung, die du weitergeben kannst |
+
+In jedem Fall bleiben deine Dateien und die Unterhaltung erhalten; nur bei einem Absturz ist die Unterhaltung weg, wenn sie nicht gespeichert wird (`storeSessions`).
+
 ## Aufbau
 
 Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (auf Englisch) in **[ARCHITECTURE.md](ARCHITECTURE.md)**.
@@ -470,7 +493,8 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/agent/subagents.ts`, `subagent-files.ts`, `subagent-loop.ts` | Sub-Agenten: starten, Definitionen, Ablauf |
 | `src/youtrack.ts`, `src/youtrack-setup.ts`, `src/ticket-id.ts` | Tickets lesen, Einrichtung, Ticket-Nummern und Links |
 | `src/format.ts` | Formatierer finden |
-| `src/permissions.ts` | Befehlsregeln |
+| `src/permissions.ts`, `src/command-families.ts` | Befehlsregeln; welche Optionen bekannter Programme harmlos sind |
+| `src/limited.ts` | bricht Suchen ab, die sonst nie fertig würden |
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |
 | `src/git.ts`, `src/diff.ts` | Dateiliste, `/undo` für Befehle, `/diff`, `/commit`, Vorschau |
 | `src/dataflow.ts` | Datenfluss-Protokoll (was geht wohin) |

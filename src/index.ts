@@ -6,7 +6,7 @@
 import { setLanguage, tr } from "./i18n.ts";
 import readline from "node:readline/promises";
 import { clearLine, cursorTo } from "node:readline";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { parseArgs } from "node:util";
@@ -19,10 +19,12 @@ import { loadPolicy, setActivePolicy } from "./policy.ts";
 import { Agent, type Effort } from "./agent.ts";
 import { newSession, saveSession, loadSession, listSessions, storage, storageOffHint, type Session } from "./session.ts";
 import { COMMANDS, EFFORTS } from "./commands.ts";
-import { App, loadHistory, errorText } from "./app.ts";
+import { App, describeError, loadHistory, errorText } from "./app.ts";
 import { Tui } from "./tui.ts";
+import { Terminal } from "./tui/terminal.ts";
 import { InlineMenu } from "./menu.ts";
 import { expandMentions } from "./files.ts";
+import { clean, isPersonalFolder } from "./safety.ts";
 import { banner, c, modeLabel, out, setSink, terminalSink } from "./ui.ts";
 import { youtrackAccess } from "./youtrack.ts";
 import { loadPrefs } from "./prefs.ts";
@@ -82,7 +84,7 @@ async function main() {
       provider: { type: "string", short: "p", default: process.env.KODO_PROVIDER },
       model: { type: "string", short: "m", default: process.env.KODO_MODEL },
       effort: { type: "string", short: "e" },
-      dir: { type: "string", short: "d", default: process.cwd() },
+      dir: { type: "string", short: "d" },
       continue: { type: "boolean", short: "c" },
       session: { type: "string", short: "s" },
       plan: { type: "boolean" },
@@ -98,7 +100,8 @@ async function main() {
   const effort = (values.effort ?? "high") as Effort;
   const effortExplicit = !!values.effort;
 
-  const root = nodePath.resolve(values.dir!);
+  const root = nodePath.resolve(values.dir ?? process.cwd());
+  if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error(tr`Ordner nicht gefunden: ${root}`);
   // Admin policy first: a broken or unprotected policy stops kodo (fail closed).
   const policy = loadPolicy();
   setActivePolicy(policy);
@@ -160,6 +163,7 @@ async function main() {
     passEnv: config.passEnv,
     formatters: config.formatters,
     youtrack: "access" in youtrack ? youtrack.access : undefined,
+    anyFolder: values.dir !== undefined,
     modelAllowed: (provider: string | undefined, model: string) => !isRestricted(config) || modelChoices(config).some((m) => m.value === `${provider}/${model}`),
   };
   const showWarnings = () => warnings.forEach((w) => out(c.yellow(`⚠ ${w}\n`)));
@@ -169,6 +173,7 @@ async function main() {
   const runPrompt = positionals[0] === "run" ? positionals.slice(1).join(" ") || (await readStdin()) : "";
   if (positionals[0] === "run" && runPrompt.trim()) {
     const prompt = runPrompt;
+    if (values.dir === undefined && isPersonalFolder(root)) throw new Error(tr`${root} ist dein persönlicher Ordner, kein Projekt. Erst in den Projektordner wechseln, oder ihn mit -d angeben.`);
     const agent = new Agent(session, { provider, model, effort, effortExplicit, autoApprove: !!values.yolo, ...common });
     if (values.plan) agent.mode = "plan";
     const ac = new AbortController();
@@ -303,6 +308,26 @@ async function readStdin(): Promise<string> {
   for await (const chunk of process.stdin) data += chunk;
   return data;
 }
+
+// "kodo run … | head" closes the output early; that is no error
+process.stdout.on("error", (e: NodeJS.ErrnoException) => process.exit(e.code === "EPIPE" ? 0 : 1));
+
+/** A fault in kodo itself: give the terminal back, say what happened and what to do. */
+function crashed(e: unknown) {
+  // first out of full screen, otherwise the message would vanish with it
+  if (process.listeners("exit").includes(Terminal.close)) {
+    process.off("exit", Terminal.close);
+    Terminal.close();
+  }
+  const where = (e as Error)?.stack?.split("\n").find((l) => /^\s+at /.test(l) && !l.includes("node:"))?.trim() ?? "";
+  process.stderr.write(
+    `\n✖ ${tr`kodo ist abgestürzt: ${clean(describeError(e))}`}\n  ${tr`KODO ${VERSION}, Node ${process.versions.node}`} · ${clean(where)}\n` +
+      `  ${tr`Deine Dateien sind nicht betroffen. Bitte melde den Fehler mit diesen Zeilen und dem, was du zuletzt getan hast.`}\n`,
+  );
+  process.exit(1);
+}
+process.on("uncaughtException", crashed);
+process.on("unhandledRejection", crashed);
 
 main().catch((e) => {
   setSink(terminalSink);

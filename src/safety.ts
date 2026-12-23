@@ -1,6 +1,8 @@
 /** Project boundary, secret files and safe terminal output. */
 import { tr } from "./i18n.ts";
+import { existsSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import nodePath from "node:path";
 
 function escapes(root: string, target: string): boolean {
@@ -38,14 +40,18 @@ export async function resolveInside(root: string, p: string): Promise<string> {
 export const relPath = (root: string, abs: string) => nodePath.relative(root, abs).split(nodePath.sep).join("/");
 
 const SECRET_NAMES = [
-  /^\.env(\..+)?$/i,
-  /\.(pem|key|p12|pfx|keystore|jks)$/i,
+  /^\.env(rc|\..+)?$/i,
+  /\.(pem|key|p8|p12|pfx|ppk|keystore|jks|ovpn|agekey)$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /^\.(npmrc|netrc|pypirc|pgpass|htpasswd)$/i,
-  /^credentials(\..+)?$/i,
+  /^\.(npmrc|netrc|pypirc|pgpass|htpasswd|git-credentials|vault-token|terraformrc|my\.cnf|s3cfg|boto)$/i,
+  /^credentials(\..+)?$|[-_.]credentials\.json$/i,
   /^secrets?\.(json|ya?ml|toml|ini|txt|env)$/i,
+  /\.tfvars(\.json)?$|\.tfstate(\..*)?$/i,
+  /^kubeconfig(\..+)?$|\.kubeconfig$/i,
+  /^service[-_]?account.*\.json$/i,
+  /^wp-config\.php$/i,
 ];
-const SECRET_DIRS = new Set([".ssh", ".aws", ".gnupg", ".kodo", ".git"]);
+const SECRET_DIRS = new Set([".ssh", ".aws", ".gnupg", ".kodo", ".git", ".kube"]);
 
 /** Files that usually hold passwords, keys or tokens. Templates such as .env.example are fine. */
 export function isSensitive(path: string): boolean {
@@ -54,6 +60,7 @@ export function isSensitive(path: string): boolean {
   if (parts[0] === ".kodo" && ["commands", "skills", "agents"].includes(parts[1] ?? "") && !SECRET_NAMES.some((re) => re.test(name))) return false;
   if (parts.some((x) => SECRET_DIRS.has(x.toLowerCase()))) return true;
   if (/\.(example|sample|template|dist)$/i.test(name)) return false;
+  if (/(^|\/)\.docker\/config\.json$/i.test(parts.join("/"))) return true;
   return SECRET_NAMES.some((re) => re.test(name));
 }
 
@@ -65,6 +72,23 @@ export async function isSensitiveFile(root: string, abs: string): Promise<boolea
   } catch {
     return false;
   }
+}
+
+/** Folders of every user in which hardly anyone keeps a project directly. */
+const PRIVATE_FOLDERS = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public"];
+
+/** Is this the user's own folder, one above it, or one like "Documents"? Then everything private would be in reach. */
+export function isPersonalFolder(folder: string): boolean {
+  // the home folder can be a link, e.g. on servers
+  const [root, home] = [folder, os.homedir()].map((p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  }) as [string, string];
+  if (!escapes(root, home)) return true;
+  return PRIVATE_FOLDERS.includes(nodePath.relative(home, root)) && !existsSync(nodePath.join(root, ".git"));
 }
 
 const SECRET_ENV = /(API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
@@ -91,7 +115,12 @@ export function clean(s: string): string {
 }
 
 /** The same for names, titles and labels, which have to stay on one line. */
-export const cleanLine = (s: string) => clean(s).replace(/\s*\n\s*|\t/g, " ");
+export function cleanLine(s: string): string {
+  const text = clean(s).replace(/\t/g, " ");
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n");
+  return [lines[0]!.trimEnd(), ...lines.slice(1, -1).map((l) => l.trim()), lines.at(-1)!.trimStart()].filter(Boolean).join(" ");
+}
 
 /** The colors and styles kodo uses: bold, italic … and the 256-color palette. "Hidden" (8) is not one of them. */
 const STYLE = "(?:[0-479]|2[2-479]|[34]9|[34]8;5;\\d{1,3})";

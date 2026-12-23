@@ -2,7 +2,7 @@
 import { tr } from "../i18n.ts";
 import { allowForever } from "../config.ts";
 import { DEFAULT_DENY, judge, suggestRule } from "../permissions.ts";
-import { clean, cleanLine } from "../safety.ts";
+import { clean, cleanLine, isSensitiveFile, resolveInside } from "../safety.ts";
 import { c, out } from "../ui.ts";
 import type { AgentOptions, AskInfo } from "./types.ts";
 
@@ -60,8 +60,12 @@ export class Approvals {
   rules: string[] = [];
   private opts: AgentOptions;
 
-  constructor(opts: AgentOptions) {
+  /** a function, because /load can switch to a session of another folder */
+  private root: () => string;
+
+  constructor(opts: AgentOptions, root: () => string) {
     this.opts = opts;
+    this.root = root;
   }
 
   remember(key: string) {
@@ -90,11 +94,23 @@ export class Approvals {
     const { allow, deny } = this.opts.rules ?? { allow: [], deny: DEFAULT_DENY };
     const verdict = judge(command, { allow: [...allow, ...this.rules], deny });
     if (verdict.kind === "deny") return tr`Durch eine Regel gesperrt ("${verdict.rule}"). Der Befehl wurde nicht ausgeführt.`;
-    if (verdict.kind === "allow") return true;
+    const allowed = verdict.kind === "allow";
+    if (allowed && (await this.insideProject(verdict.paths))) return true;
     const preview = () => out(clean(command).split("\n").map((l) => `    ${c.faint("$")} ${l}`).join("\n") + "\n");
     // a caller with its own idea of "always" (formatters) gets no rule on top
-    const rule = remember ? null : suggestRule(command);
+    const rule = remember || allowed ? null : suggestRule(command);
     return this.request({ label, remember: remember ?? { key: `cmd:${command}`, text: tr`genau dieser Befehl` }, rule, preview, signal });
+  }
+
+  /** Rules only see names. A link can lead out of the project or to a secret file. */
+  private async insideProject(paths: string[]): Promise<boolean> {
+    const root = this.root();
+    try {
+      for (const p of paths) if (await isSensitiveFile(root, await resolveInside(root, p))) return false;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async request(q: ApprovalRequest): Promise<Verdict> {
