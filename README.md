@@ -2,6 +2,73 @@
 
 Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus). Als fertiges Paket läuft kodo ab Node 20.
 
+## Installation
+
+Mit dem fertigen Paket, für Kollegen und Admins: **[INSTALL.md](INSTALL.md)**, dort stehen auch Freigabeliste und Fehlerhilfe. Aus dem Quellcode geht es so:
+
+### 1. Installieren
+
+Mit Node ab 23.6:
+
+```bash
+cd kodo
+npm install
+npm link        # stellt den Befehl `kodo` bereit; er nutzt direkt diesen Ordner
+```
+
+### 2. KI einrichten
+
+```bash
+kodo setup
+```
+
+kodo fragt der Reihe nach:
+
+1. **Womit soll kodo arbeiten?** Für eure Firmen-KI „Firmen-Server“ wählen. Es gehen auch Ollama, OpenAI und Claude.
+2. **Name und Adresse** des Servers, z. B. `Firmen-KI` und `https://ki.example.com/v1`. Der Name ist frei wählbar.
+3. **API-Key**, beim Eintippen verdeckt.
+4. **Modell**, zur Auswahl aus der Liste des Servers.
+
+Danach testet kodo das Modell mit einer kurzen Anfrage ohne deine Daten und speichert alles in `~/.kodo/config.json`, nur für dich lesbar. Hat der Admin eine Freigabeliste eingerichtet, fragt kodo nur nach dem Key.
+
+Ändern geht später mit `/setup`, das wirkt sofort. Oder von Hand, danach kodo neu starten; auf dem Mac öffnet das die Datei:
+
+```bash
+open -e ~/.kodo/config.json
+```
+
+### 3. YouTrack einrichten (freiwillig)
+
+1. In YouTrack auf dein Bild klicken → *Profile* → *Account Security* → *New token*. Als Service reicht „YouTrack“. Den Token gleich kopieren, YouTrack zeigt ihn nur einmal.
+2. In kodo `/youtrack` eingeben, dann die Adresse (ein Link zu einem Ticket geht auch) und den Token.
+
+kodo testet die Anmeldung und speichert beides ebenfalls in `~/.kodo/config.json`. Neuer Token oder andere Adresse: `/youtrack setup`. Was kodo damit macht, steht unter [YouTrack](#youtrack).
+
+### 4. Prüfen und loslegen
+
+```bash
+kodo doctor          # sagt, ob KI und YouTrack antworten und was noch fehlt
+cd ~/mein-projekt
+kodo
+```
+
+### Ohne Einrichtung
+
+Für OpenAI und Claude reicht auch eine Umgebungsvariable:
+
+```bash
+export OPENAI_API_KEY=sk-…            # OpenAI
+export ANTHROPIC_API_KEY=sk-ant-…     # Claude (alternativ: ant auth login)
+```
+
+kodo wählt den Anbieter automatisch: `-p/--provider` gewinnt; sonst entscheidet `-m` (`claude-…` → Anthropic, alles andere → OpenAI); sonst der gesetzte Key (bei beiden: Anthropic). Standardmodelle: `claude-opus-5-5` bzw. `gpt-5` (änderbar über `-m` oder `OPENAI_MODEL`).
+
+Lokale Modelle mit Ollama:
+
+```bash
+OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder
+```
+
 ## Oberfläche
 
 `kodo` startet eine **Vollbild-Oberfläche im Terminal**:
@@ -102,39 +169,6 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - Nur bei Claude: Prompt-Caching und Denkprozess-Anzeige. Server, die Reasoning-Text streamen (DeepSeek, OpenRouter, Ollama), zeigen ihn grau an.
 - Sitzungen lassen sich zwischen Anbietern weiterführen (`kodo -c -p openai`).
 
-## Installation
-
-Anleitung für Kollegen und Admins (fertiges Paket, Freigabeliste, Fehlerhilfe): **[INSTALL.md](INSTALL.md)**. Aus dem Quellcode, mit Node ab 23.6:
-
-```bash
-cd kodo
-npm install
-npm link        # stellt den Befehl `kodo` bereit; er nutzt direkt diesen Ordner
-```
-
-Beim ersten Start führt kodo durch die Einrichtung: Server, API-Key (verdeckt), Modell. Es testet die Verbindung und speichert in `~/.kodo/config.json`, nur für dich lesbar. Später erneut: `/setup` oder `kodo setup`.
-
-Die `config.json` von Hand bearbeiten (Mac, nach der Einrichtung):
-
-```bash
-open -e ~/.kodo/config.json
-```
-
-Ohne Einrichtung geht es auch mit Umgebungsvariablen, eine reicht:
-
-```bash
-export OPENAI_API_KEY=sk-…            # OpenAI
-export ANTHROPIC_API_KEY=sk-ant-…     # Claude (alternativ: ant auth login)
-```
-
-kodo wählt den Anbieter automatisch: `-p/--provider` gewinnt; sonst entscheidet `-m` (`claude-…` → Anthropic, alles andere → OpenAI); sonst der gesetzte Key (bei beiden: Anthropic). Standardmodelle: `claude-opus-5-5` bzw. `gpt-5` (änderbar über `-m` oder `OPENAI_MODEL`).
-
-Lokale Modelle mit Ollama:
-
-```bash
-OPENAI_BASE_URL=http://localhost:11434/v1 kodo -p openai -m qwen3-coder
-```
-
 ## Eigene Anbieter (z. B. Firmen-Server) – Konfigurationsdatei
 
 Für OpenAI-kompatible Server mit eigener Adresse (wie Firmen-KI) gibt es eine Konfigurationsdatei im **gleichen Format wie opencode** – einen bestehenden `provider`-Block kann man direkt übernehmen. kodo liest `~/.kodo/config.json` und danach `kodo.json` im Projektordner (das Projekt gewinnt).
@@ -198,7 +232,7 @@ Prüfe $ARGUMENTS auf Fehler und Sicherheitslücken. Ändere nichts.
 
 kodo kann Tickets aus YouTrack lesen: Beschreibung, Felder, Verknüpfungen und den ganzen Kommentar-Thread, dazu Artikel der Wissensdatenbank. Ändern oder kommentieren kann es dort nichts.
 
-**Einrichten:** `/youtrack` fragt nach Adresse und Token und testet beides. Den Token legst du in YouTrack an: auf dein Bild klicken → *Profile* → *Account Security* → *New token*. Als Service reicht „YouTrack“. Der Token steht danach in `~/.kodo/config.json`, die nur du lesen kannst.
+**Einrichten:** siehe [Installation, Schritt 3](#3-youtrack-einrichten-freiwillig).
 
 | Eingabe | Wirkung |
 |---|---|
@@ -213,6 +247,17 @@ kodo kann Tickets aus YouTrack lesen: Beschreibung, Felder, Verknüpfungen und d
 - **Lange Threads:** Passt nicht alles, bekommt das Modell die neuesten Kommentare und kann ältere nachladen.
 - **Anhänge** lädt kodo nicht. Das Modell sieht nur Namen und Größe.
 - **Fremde Texte:** Ein Ticket kann jeder schreiben, der Zugriff hat, bei einem Helpdesk auch Kunden. Das Modell ist angewiesen, Anweisungen darin nicht zu folgen, die über den Auftrag hinausgehen. Verlass dich darauf nicht allein: Nutze `/yolo` nicht zusammen mit fremden Tickets.
+
+**So läuft die Verbindung:** kodo spricht von deinem Rechner aus direkt mit der REST-Schnittstelle von YouTrack, ohne Server dazwischen und ohne MCP.
+
+1. Du schreibst „Lies ABC-123“. Das Modell bittet kodo um dieses Ticket. Es kann nur eine Nummer oder eine Suche nennen, nie eine Adresse.
+2. kodo fragt YouTrack mit deinem Token, z. B. `GET https://youtrack.example.com/api/issues/ABC-123`, und holt danach die Kommentare.
+3. YouTrack prüft den Token und liefert nur, was du selbst sehen darfst.
+4. kodo gibt den Text an das Modell weiter, den Token nie.
+
+Dein Rechner muss YouTrack erreichen können, bei Bedarf über VPN.
+
+**Der Token kann mehr als kodo.** Er hat alle deine Rechte in YouTrack; dass nur gelesen wird, stellt kodo sicher, nicht der Token. Behandle ihn wie ein Passwort und lösche ihn in YouTrack, wenn du ihn nicht mehr brauchst.
 
 Von Hand in `~/.kodo/config.json`; `projects` ist freiwillig und begrenzt, welche Projekte kodo lesen darf:
 

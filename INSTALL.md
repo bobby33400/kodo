@@ -53,7 +53,7 @@ kodo doctor
 
 Bei Problemen steht darunter, was zu tun ist. Die Ausgabe enthält keinen Key, du kannst sie also an den Admin schicken.
 
-**YouTrack anbinden (freiwillig):** In KODO `/youtrack` eingeben, dann Adresse und Token. Den Token legst du in YouTrack an: auf dein Bild klicken → *Profile* → *Account Security* → *New token*, Service „YouTrack“. KODO kann damit nur lesen. Danach genügt zum Beispiel „Lies ABC-123 und setze es um“.
+**YouTrack anbinden (freiwillig):** In KODO `/youtrack` eingeben, dann Adresse und Token. Den Token legst du in YouTrack an: auf dein Bild klicken → *Profile* → *Account Security* → *New token*, Service „YouTrack“. Kopiere ihn gleich, YouTrack zeigt ihn nur einmal. KODO liest damit nur; der Token selbst hat aber alle deine Rechte in YouTrack, behandle ihn also wie ein Passwort. Danach genügt zum Beispiel „Lies ABC-123 und setze es um“.
 
 ### 3. Loslegen
 
