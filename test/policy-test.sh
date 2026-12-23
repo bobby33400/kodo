@@ -4,6 +4,8 @@
 # Usage: test/policy-test.sh
 cd "$(dirname "$0")/.."
 KODO="node $(pwd)/bin/kodo.js"
+# Node 20 cannot run TypeScript; there, linux-inside.sh has compiled everything
+EXT=$(node -p 'process.features.typescript ? "ts" : "js"')
 T=$(mktemp -d)
 PASS=0
 FAIL=0
@@ -20,7 +22,19 @@ check() { # name, output, expected substring (or !substring for "must not contai
     if [[ $out == *"$want"* ]]; then PASS=$((PASS + 1)); echo "  ✓ $name"; else FAIL=$((FAIL + 1)); echo "  ✗ $name (erwartet: $want)"; echo "$out" | sed 's/^/      /' | head -8; fi
   fi
 }
-mock() { pkill -f test/mock-openai >/dev/null 2>&1; rm -f /tmp/kodo-mock-openai.json; (env "$@" node test/mock-openai.ts >/dev/null 2>&1 &); sleep 0.7; }
+# wait until something answers on this port ("up") or nothing does any more ("down"), however slow the computer is
+port() {
+  local now
+  for _ in $(seq 200); do
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && now=up || now=down
+    [ $now = "$2" ] && return
+    sleep 0.05
+  done
+  echo "Port $1 ist nach 10 Sekunden nicht $2"
+  exit 1
+}
+stop() { pkill -f test/mock- >/dev/null 2>&1; port 4012 down; port 4011 down; }
+mock() { stop; rm -f /tmp/kodo-mock-openai.json; (env "$@" node test/mock-openai.$EXT >/dev/null 2>&1 &); port 4012 up; }
 requests() { node -e 'try{const r=require("/tmp/kodo-mock-openai.json");console.log(r.length+" "+r.map(x=>x.url+" "+x.body.model).join(" | "))}catch{console.log("0")}'; }
 
 policy() { # baseURL, extra JSON
@@ -65,7 +79,7 @@ out=$(cd "$T/proj" && OPENAI_BASE_URL=http://127.0.0.1:4999/v1 $KODO run --yolo 
 check "OPENAI_BASE_URL aus Umgebung wird ignoriert" "$(requests)" "/v1/chat/completions m1"
 
 out=$(node --input-type=module -e '
-  import { guardedFetch, checkRequest, loadPolicy } from "./src/policy.ts";
+  import { guardedFetch, checkRequest, loadPolicy } from "./src/policy.'$EXT'";
   const p = loadPolicy();
   const f = guardedFetch("http://127.0.0.1:4012/v1");
   try { await f("http://127.0.0.1:4999/v1/chat/completions"); console.log("NICHT blockiert"); } catch (e) { console.log("blockiert:", e.name); }
@@ -77,7 +91,7 @@ check "Netzwerk-Sperre: andere Adresse blockiert" "$out" "blockiert: PolicyError
 check "Netzwerk-Sperre: nichts durchgelassen" "$out" "!NICHT blockiert"
 
 out=$(node --input-type=module -e '
-  import { assertProtected } from "./src/policy.ts";
+  import { assertProtected } from "./src/policy.'$EXT'";
   try { assertProtected(process.argv[1]); console.log("akzeptiert"); } catch (e) { console.log(e.message); }' "$T/policy.json" 2>&1)
 check "ungeschützte Richtlinie (nicht root) wird abgelehnt" "$out" "nicht vor Änderungen geschützt"
 
@@ -91,12 +105,12 @@ check "unverschlüsseltes http (nicht lokal) abgelehnt" "$out" "nur https"
 echo "── Hintergrundfunktion (Zusammenfassung) läuft durch dieselbe Prüfung"
 mock
 out=$(node --input-type=module -e '
-  import { loadPolicy, setActivePolicy } from "./src/policy.ts";
-  import { loadConfig } from "./src/config.ts";
-  import { resolveProvider } from "./src/providers/resolve.ts";
-  import { Agent } from "./src/agent.ts";
-  import { newSession } from "./src/session.ts";
-  import { setSink } from "./src/ui.ts";
+  import { loadPolicy, setActivePolicy } from "./src/policy.'$EXT'";
+  import { loadConfig } from "./src/config.'$EXT'";
+  import { resolveProvider } from "./src/providers/resolve.'$EXT'";
+  import { Agent } from "./src/agent.'$EXT'";
+  import { newSession } from "./src/session.'$EXT'";
+  import { setSink } from "./src/ui.'$EXT'";
   setSink({ write() {} });
   setActivePolicy(loadPolicy());
   const cfg = await loadConfig(process.argv[1]);
@@ -111,7 +125,7 @@ out=$(node --input-type=module -e '
 check "Zusammenfassung mit falschem Endpunkt blockiert" "$out" "Zusammenfassung blockiert: PolicyError"
 
 echo "── Bei Ausfall klar abbrechen"
-pkill -f test/mock-openai >/dev/null 2>&1; sleep 0.3
+stop
 policy "http://127.0.0.1:4999/v1"
 out=$(run "hi")
 check "Endpunkt nicht erreichbar → klare Meldung" "$out" "Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet."
@@ -121,11 +135,10 @@ mock MOCK_STATUS=404
 out=$(run "hi")
 check "Modell existiert nicht (404) → klare Meldung" "$out" "Modell nicht verfügbar. Die Anfrage wurde nicht weitergeleitet."
 check "  … genau eine Anfrage, kein Wechsel" "$(requests)" "1 /v1/chat/completions m1"
-pkill -f test/mock-openai >/dev/null 2>&1
-(node test/mock-server.ts >/dev/null 2>&1 &); sleep 0.7
+stop
+(node test/mock-server.$EXT >/dev/null 2>&1 &); port 4011 up
 out=$(cd "$T/proj" && unset KODO_POLICY_FILE && rm -f "$T/home/config.json" && ANTHROPIC_BASE_URL=http://127.0.0.1:4011 ANTHROPIC_API_KEY=t $KODO run --yolo -m claude-opus-5-5 "hi" 2>&1; node -e 'const r=require("/tmp/kodo-mock-requests.json");console.log("fallbacks im Request:", r.some(x=>"fallbacks" in x.body), "| beta:", r[0].headers.beta ?? "keiner")')
 check "Claude: kein automatischer Modellwechsel (fallbacks)" "$out" "fallbacks im Request: false"
-pkill -f test/mock-server >/dev/null 2>&1
 
 echo "── Datenfluss sichtbar"
 mock
@@ -151,7 +164,7 @@ user_cfg '{"storeSessions":true,"provider":{"firma":{"options":{"baseURL":"http:
 out=$(run "hi")
 check "ohne Richtlinie: Speichern nur wenn eingeschaltet" "$(ls "$T/home/sessions" 2>&1)" ".json"
 
-pkill -f test/mock-openai >/dev/null 2>&1
+stop
 rm -rf "$T" /tmp/kodo-mock-openai.json /tmp/kodo-mock-requests.json
 echo
 echo "Ergebnis: $PASS bestanden, $FAIL fehlgeschlagen"

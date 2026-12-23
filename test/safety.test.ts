@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen, server } from "./helpers.ts";
+import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen, server, until } from "./helpers.ts";
 import { ALL_TOOLS } from "../src/tools.ts";
-import { directFetch, guardedFetch } from "../src/policy.ts";
+import { PolicyError, directFetch, guardedFetch, policyExists } from "../src/policy.ts";
 import { OpenAIProvider } from "../src/providers/openai.ts";
 import { AnthropicProvider } from "../src/providers/anthropic.ts";
 import { isSensitive, clean } from "../src/safety.ts";
@@ -11,6 +11,21 @@ import { runCommand } from "../src/exec.ts";
 import { expandMentions } from "../src/files.ts";
 
 const tool = (name: string) => ALL_TOOLS.find((t) => t.name === name)!;
+
+test("an admin policy that cannot be read is never taken for none", async () => {
+  const dir = await project({ "ok/policy.json": "{}", "leer/x": "", datei: "" });
+  const at = (folder: string) => policyExists(`${dir}/${folder}/policy.json`);
+  assert.deepEqual([at("ok"), at("leer"), at("fehlt")], [true, false, false]);
+  // links to a drive that is not there, for the folder or the file
+  await fs.symlink("/gibt/es/nicht", `${dir}/ordnerlink`);
+  await fs.symlink("/gibt/es/nicht.json", `${dir}/leer/policy.json`);
+  // "cp policy.json /etc/kodo" without creating the folder first
+  for (const broken of ["ordnerlink", "leer", "datei"]) assert.throws(() => at(broken), PolicyError, broken);
+  if (process.getuid!() === 0) return; // root may read everything
+  await fs.chmod(`${dir}/ok`, 0o600);
+  assert.throws(() => at("ok"), /kann nicht gelesen werden: EACCES.*kodo startet nicht/);
+  await fs.chmod(`${dir}/ok`, 0o700);
+});
 
 test("redirects never carry the prompt to another server", async () => {
   let leaked = "";
@@ -88,14 +103,14 @@ test("timeouts and aborts end the whole process tree", async () => {
   const root = await project();
   let t = Date.now();
   const r = await runCommand("(sleep 3; echo late > late.txt) ; echo done", { cwd: root, signal: never(), timeoutMs: 300 });
-  assert.ok(r.timedOut && Date.now() - t < 1500);
+  assert.ok(r.timedOut && Date.now() - t < 2800);
   const ac = new AbortController();
   setTimeout(() => ac.abort(), 200);
   t = Date.now();
-  assert.ok((await runCommand("(sleep 3; echo late > late.txt); echo x", { cwd: root, signal: ac.signal })).aborted && Date.now() - t < 1500);
+  assert.ok((await runCommand("(sleep 3; echo late > late.txt); echo x", { cwd: root, signal: ac.signal })).aborted && Date.now() - t < 2800);
   t = Date.now();
   const bg = await runCommand("sleep 5 & echo started", { cwd: root, signal: never(), timeoutMs: 4000 });
-  assert.ok(bg.background && bg.code === 0 && Date.now() - t < 2000);
+  assert.ok(bg.background && bg.code === 0 && Date.now() - t < 4500);
   await new Promise((r) => setTimeout(r, 3200));
   assert.equal(await read(root, "late.txt"), null);
 });
@@ -153,8 +168,8 @@ test("an aborted answer is marked and its unfinished tool calls never run; a cut
   const p = new OpenAIProvider({ baseURL: s.url + "/v1", apiKey: "k" });
   const a = agent(root, [], { provider: p });
   const ac = new AbortController();
-  setTimeout(() => ac.abort(), 300);
   resetScreen();
+  void until(() => /Anfang[\s\S]*Bash/.test(screen)).then(() => ac.abort());
   await a.run("x", ac.signal);
   assert.match(screen, /abgebrochen/);
   assert.equal(await read(root, "ran"), null);

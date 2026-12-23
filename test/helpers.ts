@@ -8,19 +8,19 @@ import { Agent, type AgentOptions } from "../src/agent.ts";
 import { newSession } from "../src/session.ts";
 import { setSink } from "../src/ui.ts";
 
+/** Everything a test file leaves in the temporary folder is in here, and goes away with it. */
+const temp = await fs.realpath(await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-test-")));
+process.env.TMPDIR = temp; // os.tmpdir() follows it, also in the programs a test starts
+process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
 /** Empty settings folder, so the user's own settings neither matter nor change. */
-process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-home-"));
-/** folders of this test file, removed at the end */
-const made = [process.env.KODO_HOME];
-process.on("exit", () => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+process.env.KODO_HOME = await fs.mkdtemp(nodePath.join(temp, "home-"));
 
 export let screen = "";
 export const resetScreen = () => (screen = "");
 setSink({ write: (s) => void (screen += s.replace(/\x1b\[[0-9;]*m/g, "")) });
 
 export async function project(files: Record<string, string> = {}, git = false): Promise<string> {
-  const root = await fs.realpath(await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-test-")));
-  made.push(root);
+  const root = await fs.mkdtemp(nodePath.join(temp, "project-"));
   for (const [p, text] of Object.entries(files)) {
     await fs.mkdir(nodePath.dirname(nodePath.join(root, p)), { recursive: true });
     await fs.writeFile(nodePath.join(root, p), text);
@@ -59,13 +59,20 @@ export function provider(script: unknown[], extra: object = {}) {
 export function agent(root: string, script: unknown[], opts: Partial<AgentOptions> = {}) {
   return new Agent(newSession(root, "m"), { provider: provider(script), model: "m", effort: "high", autoApprove: true, ...opts });
 }
+/** Wait for something that comes over the network. */
+export async function until(happened: () => boolean) {
+  for (const start = performance.now(); !happened(); await new Promise((r) => setTimeout(r, 2))) {
+    if (performance.now() - start > 20_000) throw new Error(`never happened: ${happened}`);
+  }
+}
 export const never = () => new AbortController().signal;
 export const lastResult = (a: Agent) => {
   const m = a.messages.findLast((x) => x.role === "user" && Array.isArray(x.content) && x.content.some((b) => b.type === "tool_result"))!;
   return String((m.content as { content?: unknown }[])[0]!.content);
 };
+/** A server for one test. It never keeps the process alive: after a failed test nobody closes it. */
 export async function server(handler: http.RequestListener) {
-  const s = http.createServer(handler);
+  const s = http.createServer(handler).unref().on("connection", (c) => c.unref());
   await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
   return { url: `http://127.0.0.1:${(s.address() as { port: number }).port}`, close: () => { s.closeAllConnections(); s.close(); } };
 }

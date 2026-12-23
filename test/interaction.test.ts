@@ -212,8 +212,9 @@ async function setup(answers: string[], config = "") {
 
 test("setup: finds /v1, lists models, tests, saves privately and is used at once", async () => {
   const s = await modelServer({ key: "geheim" });
-  const r = await setup(["1", "Firmen KI!", `${s.url}/chat/completions`, "falsch", s.url, "geheim", "gross"], '// Notiz\n{"permissions":{"allow":["ls"]},"provider":{"alt":{"options":{"baseURL":"https://x","apiKey":"a"},"models":{"m":{}}}}}');
+  const r = await setup(["Firmen-KI", "5", "1", "Firmen KI!", `${s.url}/chat/completions`, "falsch", s.url, "geheim", "gross"], '// Notiz\n{"permissions":{"allow":["ls"]},"provider":{"alt":{"options":{"baseURL":"https://x","apiKey":"a"},"models":{"m":{}}}}}');
   assert.ok(r.ok);
+  assert.equal(r.text.match(/Bitte mit ↑ ↓ wählen oder eine Nummer von 1 bis 4 tippen/g)!.length, 2); // asked again instead of giving up
   assert.match(r.text, /Key abgelehnt[\s\S]*gross antwortet/);
   assert.doesNotMatch(r.text, /geheim|falsch/); // keys never appear on screen
   assert.ok(r.log.filter((i) => /API-Key/.test(i.label)).every((i) => i.secret));

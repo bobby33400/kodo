@@ -15,6 +15,7 @@ function box(app: object = {}) {
     process(text: string): Promise<void>;
     input: { text: string };
     setAside: string;
+    question: object | null;
   };
   tui.scheduleRender = () => {};
   tui.updateMenu = () => {};
@@ -41,6 +42,40 @@ test("a sentence still being typed cannot answer the agent's question", async ()
   type("j");
   assert.equal(tui.input.text, "");
   assert.equal(tui.setAside, "jaj");
+});
+
+test("approving in a row: a key pressed twice answers nothing unseen and leaves nothing behind", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const allow = { label: "Erlauben?", options: [{ key: "y", text: "Ja" }], other: "" };
+  for (const draft of ["", "angefangen"]) {
+    const { tui, type, press } = box({ busy: true });
+    type(draft);
+    t.mock.timers.tick(5000);
+    const first = tui.ask(allow);
+    type("y");
+    press("return");
+    assert.equal(await first, "y");
+    const second = tui.ask(allow); // appears at once
+    t.mock.timers.tick(100);
+    type("y");
+    press("return");
+    assert.equal(tui.input.text, "");
+    t.mock.timers.tick(250); // now the user can have seen it
+    type("y");
+    press("return");
+    assert.equal(tui.question, null);
+    assert.equal(await second, "y");
+    assert.equal(tui.input.text, draft);
+  }
+  // pasted text is never taken apart, and needs its own Enter
+  const { tui, type, press } = box({ busy: true });
+  press("return");
+  void tui.ask(allow);
+  press("paste-start");
+  type("lieber\r");
+  press("paste-end");
+  press("return");
+  assert.equal(tui.input.text, "lieber\n");
 });
 
 test("filtered choices: the selected entry counts, an exact name is preselected", async () => {

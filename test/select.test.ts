@@ -9,16 +9,17 @@ import { MarkdownStream } from "../src/markdown.ts";
 import { displayWidth, stripAnsi } from "../src/text.ts";
 import { cut, invert, tidy, wordAt } from "../src/select.ts";
 import { setSink, getSink, toolLine } from "../src/ui.ts";
-import { toClipboard } from "../src/external.ts";
+import { clipboardImage, clipboardProgram, toClipboard } from "../src/external.ts";
 import { sidebarWidth } from "../src/tui/sidebar.ts";
-import { agent, project } from "./helpers.ts";
+import { agent, project, until } from "./helpers.ts";
 
 const root = await project();
 // stands in for the clipboard; the real one stays untouched
 const bin = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-bin-"));
 for (const name of ["pbcopy", "xclip", "wl-copy"]) await fs.writeFile(`${bin}/${name}`, `#!/bin/sh\ncat > "${bin}/clip"\n`, { mode: 0o755 });
 process.env.PATH = `${bin}:${process.env.PATH}`;
-delete process.env.SSH_CONNECTION;
+for (const name of ["SSH_CONNECTION", "WAYLAND_DISPLAY"]) delete process.env[name];
+process.env.DISPLAY = ":0"; // for Linux
 const clip = () => fs.readFile(`${bin}/clip`, "utf8").catch(() => "");
 
 const TEXT = "Ein langer Absatz mit Umlauten: äöü, 日本語 und 🚀, der in einem schmalen Fenster ganz sicher mehrfach umbrechen muss.";
@@ -223,7 +224,7 @@ test("scrolling: the selection stays with its text and grows past the edge", asy
   await s.size(async () => {
     s.mouse(0, b.end, b.y);
     s.mouse(32, 2, 0);
-    await new Promise((r) => setTimeout(r, 260)); // held at the upper edge
+    await until(() => s.tui.conversation.scroll >= 10); // held at the upper edge
     s.mouse(0, 2, 0, "m");
     await s.tui.mouse.copying;
   });
@@ -256,13 +257,68 @@ test("helpers", () => {
   assert.equal(tidy(["  eins ", "    zwei", "      drei", "  "]), "eins\nzwei\n  drei");
 });
 
+test("the clipboard: xclip or wl-clipboard on Linux, otherwise the terminal is asked; pictures only if they are some", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const { PATH } = process.env;
+  const programs = await fs.mkdtemp(nodePath.join(os.tmpdir(), "kodo-bin-"));
+  const install = (name: string, script: string) => fs.writeFile(`${programs}/${name}`, `#!/bin/sh\necho "${name} $*" >> "${programs}/log"\n${script}\n`, { mode: 0o755 });
+  const log = async () => (await fs.readFile(`${programs}/log`, "utf8").catch(() => "")).trim().split("\n").at(-1);
+  const before = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const { write } = process.stdout;
+  let sent = "";
+  try {
+    Object.defineProperty(process, "platform", { value: "linux" });
+    process.env.PATH = `${programs}:/bin:/usr/bin`;
+    Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+    process.stdout.write = ((x: string) => ((sent += x), true)) as never;
+    const copy = async () => ((sent = ""), [await toClipboard("äöü"), sent]);
+    const asked = ["asked", `\x1b]52;c;${Buffer.from("äöü").toString("base64")}\x07`];
+    // nothing installed, no desktop at all, over SSH
+    assert.deepEqual([clipboardProgram(), await copy()], [{ name: "xclip", installed: false }, asked]);
+    assert.equal(clipboardProgram({ PATH: programs }), null);
+    // like the real one: whatever is in the clipboard comes out, picture or not
+    await install("xclip", `case "$*" in *-out) cat "${programs}/clip";; *) cat > "${programs}/clip";; esac`);
+    assert.equal(clipboardProgram({ PATH: programs, DISPLAY: ":0", SSH_CONNECTION: "x" }), null);
+    // X11
+    assert.deepEqual([await copy(), await fs.readFile(`${programs}/clip`, "utf8"), await log()], [["copied", ""], "äöü", "xclip -selection clipboard"]);
+    assert.equal(await clipboardImage(), null); // text is no picture
+    const png = Buffer.from("\x89PNG\r\n\x1a\nBild", "latin1");
+    await fs.writeFile(`${programs}/clip`, png);
+    assert.deepEqual([await fs.readFile((await clipboardImage())!), await log()], [png, "xclip -selection clipboard -target image/png -out"]);
+    // Wayland; with xclip only, that is used
+    process.env.WAYLAND_DISPLAY = "wayland-0";
+    assert.deepEqual(clipboardProgram(), { name: "xclip", installed: true });
+    await install("wl-copy", `cat > "${programs}/clip"`);
+    await install("wl-paste", "exit 1"); // no picture in it
+    assert.deepEqual([await copy(), await log(), await clipboardImage(), await log()], [["copied", ""], "wl-copy", null, "wl-paste --type image/png"]);
+    // a Mac: osascript writes the picture into the file named last
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    await install("pbcopy", "");
+    await install("osascript", `for file; do :; done; cp "${programs}/clip.png" "$file"`);
+    assert.equal(await clipboardImage(), null);
+    await fs.writeFile(`${programs}/clip.png`, png);
+    assert.deepEqual(await fs.readFile((await clipboardImage())!), png);
+    Object.defineProperty(process, "platform", { value: "linux" });
+    // installed but failing, e.g. without permission: the terminal is asked
+    await install("wl-copy", "exit 1");
+    assert.deepEqual(await copy(), asked);
+  } finally {
+    process.stdout.write = write;
+    if (before) Object.defineProperty(process.stdout, "isTTY", before);
+    else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    Object.defineProperty(process, "platform", platform);
+    process.env.PATH = PATH;
+    delete process.env.WAYLAND_DISPLAY;
+  }
+});
+
 test("umlauts survive without a UTF-8 locale", { skip: process.platform !== "darwin" }, async () => {
   // the real programs, but on a clipboard nobody uses
   await fs.writeFile(`${bin}/pbcopy`, "#!/bin/sh\nexec /usr/bin/pbcopy -pboard ruler\n");
   const old = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL };
   delete process.env.LANG;
   process.env.LC_ALL = "C";
-  assert.equal(await toClipboard("äöü 日本 🚀"), true);
+  assert.equal(await toClipboard("äöü 日本 🚀"), "copied");
   const { execFileSync } = await import("node:child_process");
   assert.equal(execFileSync("/usr/bin/pbpaste", ["-pboard", "ruler"], { env: { LC_ALL: "en_US.UTF-8" }, encoding: "utf8" }), "äöü 日本 🚀");
   for (const [k, v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v;

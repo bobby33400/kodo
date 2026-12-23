@@ -52,16 +52,16 @@ class Watch {
   private stop = new AbortController();
   readonly signal: AbortSignal;
 
-  constructor(who: string, signal: AbortSignal, times: { note: number; stop: number }) {
+  constructor(who: string, signal: AbortSignal) {
     this.signal = AbortSignal.any([signal, this.stop.signal]);
     this.timer = setInterval(() => {
       const quiet = Date.now() - this.last;
-      if (quiet >= times.stop) this.stop.abort();
-      else if (quiet >= times.note && !this.noted) {
+      if (quiet >= STOP_AFTER_MS) this.stop.abort();
+      else if (quiet >= NOTE_AFTER_MS && !this.noted) {
         this.noted = true;
         waitingNote(tr`${who} braucht lange, noch nichts angekommen`);
       }
-    }, Math.min(1000, times.note));
+    }, 1000);
   }
 
   alive = () => {
@@ -82,9 +82,6 @@ class Watch {
 }
 
 export class Requests {
-  /** changed by tests only */
-  static times = { note: NOTE_AFTER_MS, stop: STOP_AFTER_MS };
-
   /** every request of this run (memory only, never written to disk) */
   log: FlowRecord[] = [];
   /** per destination: message parts it has already received (to tell what is new) */
@@ -92,12 +89,13 @@ export class Requests {
 
   /** Send one request. An unreachable model is a clear stop – there is no fallback to another one. */
   async send(provider: Provider, args: CompleteArgs, ui: StreamUI, signal: AbortSignal, info: RequestInfo): Promise<Completion> {
+    if (provider.missing) throw provider.missing(); // before anything is shown as sent
     const policy = activePolicy();
     if (policy) checkRequest(policy, provider.id, provider.endpoint, args.model);
 
     const { record, received } = this.record(provider, args, info);
     (info.show ?? flowLine)(record);
-    const watch = new Watch(provider.label, signal, Requests.times);
+    const watch = new Watch(provider.label, signal);
     try {
       const answer = await provider.complete(args, ui, watch.signal, watch.alive);
       if (watch.gaveUp) throw new Error("timeout");
@@ -105,7 +103,7 @@ export class Requests {
       received(answer.content);
       return answer;
     } catch (err) {
-      if (watch.gaveUp && !signal.aborted) throw new UnavailableError(tr`${provider.label} hat ${Math.round(Requests.times.stop / 60_000)} Minuten lang nichts geschickt.`);
+      if (watch.gaveUp && !signal.aborted) throw new UnavailableError(tr`${provider.label} hat ${STOP_AFTER_MS / 60_000} Minuten lang nichts geschickt.`);
       throw explain(err, provider, signal);
     } finally {
       watch.end();

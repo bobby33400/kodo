@@ -39,12 +39,14 @@ function afterMarking(ui: Tui, key: Key): boolean {
 
 /** A question appeared while the user was typing: the rest of the sentence belongs to the message, not to the answer. */
 function stillTyping(ui: Tui, key: Key, text: string | undefined): boolean {
-  const pause = Date.now() - ui.lastKeyAt;
-  ui.lastKeyAt = Date.now();
-  if (!ui.question || !ui.typingOn || key.ctrl || key.name === "escape") return false;
-  if (pause >= READING_PAUSE_MS) {
+  const now = Date.now();
+  const pause = now - ui.lastKeyAt;
+  ui.lastKeyAt = now;
+  if (!ui.question || key.ctrl || key.name === "escape") return false;
+  if (!ui.typingOn || pause >= READING_PAUSE_MS) {
     ui.typingOn = false;
-    return false;
+    // approving several files in a row: a key pressed twice must not answer a question nobody has seen
+    return now < ui.unseenUntil && ui.pasting === null && key.name !== "paste-start";
   }
   if (key.name === "backspace") ui.setAside = ui.setAside.slice(0, -1);
   else if (text && !key.meta && text >= " ") ui.setAside += text;

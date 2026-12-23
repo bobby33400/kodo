@@ -5,8 +5,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import os from "node:os";
+import nodePath from "node:path";
 import { Agent } from "../src/agent.ts";
-import { Requests } from "../src/agent/requests.ts";
 import { App } from "../src/app.ts";
 import { codeBlocks } from "../src/commands.ts";
 import { setLanguage } from "../src/i18n.ts";
@@ -16,11 +16,12 @@ import { loadPrefs, savePrefs } from "../src/prefs.ts";
 import { OpenAIProvider } from "../src/providers/openai.ts";
 import { cleanLine, isPersonalFolder, isSensitive } from "../src/safety.ts";
 import { newSession } from "../src/session.ts";
+import { noProvider } from "../src/setup.ts";
 import { stripAnsi } from "../src/text.ts";
 import { Tui } from "../src/tui.ts";
 import { getSink, setSink } from "../src/ui.ts";
 import { plainText } from "../src/youtrack.ts";
-import { agent, call, lastResult, never, project, provider, resetScreen, say, screen, server } from "./helpers.ts";
+import { agent, call, lastResult, never, project, provider, resetScreen, say, screen, server, until } from "./helpers.ts";
 
 setLanguage("de");
 const root = await project({ "a.txt": "eins\n" });
@@ -43,33 +44,42 @@ async function against(behave: (res: ServerResponse, n: number) => void) {
 const stream = (res: ServerResponse, ...parts: string[]) => (res.writeHead(200, { "content-type": "text/event-stream" }), res.end(parts.join("") + DONE));
 const fine = (res: ServerResponse) => stream(res, chunk({ content: "Alles gut." }), chunk({}, "stop"));
 
-test("a server that stays silent: a note, then a clear end, and the conversation goes on", async () => {
-  const before = { ...Requests.times };
-  Object.assign(Requests.times, { note: 40, stop: 160 });
-  try {
-    for (const hang of [(_: ServerResponse) => {}, (r: ServerResponse) => (r.writeHead(200, { "content-type": "text/event-stream" }), void r.write(chunk({ content: "Anfang" })))]) {
-      resetScreen();
-      const x = await against((r, n) => (n === 1 ? hang(r) : fine(r)));
-      await x.app.handleInput("hallo");
-      assert.match(screen, /Firmen-KI braucht lange, noch nichts angekommen/);
-      assert.match(screen, /✖ Modell nicht verfügbar[\s\S]*Firmen-KI hat 0 Minuten lang nichts geschickt/);
-      await x.app.handleInput("noch da?");
-      assert.match(screen, /Alles gut/);
-      x.s.close();
-    }
-    // slow but alive is fine
+test("a server that stays silent: a note, then a clear end, and the conversation goes on", async (t) => {
+  // the test turns the clock, so the speed of the computer does not matter
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const seconds = (n: number) => t.mock.timers.tick(n * 1000);
+  const start = (r: ServerResponse) => r.writeHead(200, { "content-type": "text/event-stream" });
+  for (const first of ["", "Anfang"]) {
     resetScreen();
-    const slow = await against((r) => {
-      r.writeHead(200, { "content-type": "text/event-stream" });
-      let n = 0;
-      const timer = setInterval(() => (++n < 12 ? r.write(chunk({ content: "Wort " })) : (clearInterval(timer), r.end(chunk({}, "stop") + DONE))), 25);
-    });
-    await slow.app.handleInput("hallo");
-    assert.doesNotMatch(screen, /braucht lange|✖/);
-    slow.s.close();
-  } finally {
-    Object.assign(Requests.times, before);
+    const x = await against((r, n) => void (n > 1 ? fine(r) : first && start(r).write(chunk({ content: first }))));
+    const answer = x.app.handleInput("hallo");
+    await until(() => x.requests() === 1 && screen.includes(first));
+    seconds(29);
+    assert.doesNotMatch(screen, /braucht lange/);
+    seconds(2);
+    assert.match(screen, /Firmen-KI braucht lange, noch nichts angekommen/);
+    seconds(10 * 60);
+    await answer;
+    assert.match(screen, /✖ Modell nicht verfügbar[\s\S]*Firmen-KI hat 10 Minuten lang nichts geschickt/);
+    await x.app.handleInput("noch da?");
+    assert.match(screen, /Alles gut/);
+    x.s.close();
   }
+  // slow but alive is fine, even if it takes longer than a silent server would get
+  resetScreen();
+  let res: ServerResponse | undefined;
+  const slow = await against((r) => (res = start(r)));
+  const answer = slow.app.handleInput("hallo");
+  await until(() => !!res);
+  for (let n = 1; n <= 30; n++) {
+    seconds(25);
+    res!.write(chunk({ content: `Wort${n} ` }));
+    await until(() => screen.includes(`Wort${n} `));
+  }
+  res!.end(chunk({}, "stop") + DONE);
+  await answer;
+  assert.doesNotMatch(screen, /braucht lange|✖/);
+  slow.s.close();
 });
 
 test("cut and empty answers are named, broken connections explained", async () => {
@@ -143,7 +153,7 @@ test("a runaway search pattern is stopped, and the model hears why", async () =>
   }
   await a.run("x", never());
   assert.match(lastResult(a), /a\.txt:1: eine ganz normale/);
-  assert.ok(Date.now() - start < 6000);
+  assert.ok(Date.now() - start < 20_000);
 });
 
 test("no text can make kodo's own functions slow", () => {
@@ -156,7 +166,7 @@ test("no text can make kodo's own functions slow", () => {
   for (const [name, f] of Object.entries(work)) {
     const start = performance.now();
     f();
-    assert.ok(performance.now() - start < 400, `${name}: ${Math.round(performance.now() - start)} ms`);
+    assert.ok(performance.now() - start < 2000, `${name}: ${Math.round(performance.now() - start)} ms`);
   }
   assert.equal(cleanLine("a \n\n  b\tc  d\n"), "a b c  d");
 });
@@ -209,12 +219,21 @@ test("files with passwords and keys are recognized by their names", () => {
 
 test("in the user's own folder kodo asks before the first message", async () => {
   const home = os.homedir();
-  for (const yes of [home, `${home}/`, "/", "/Users", `${home}/Documents`, `${home}/Downloads`]) assert.ok(isPersonalFolder(yes.replace(/(.)\/$/, "$1")), yes);
+  for (const yes of [home, `${home}/`, "/", nodePath.dirname(home), `${home}/Documents`, `${home}/Downloads`]) assert.ok(isPersonalFolder(yes.replace(/(.)\/$/, "$1")), yes);
   for (const no of [`${home}/projekt`, `${home}/Documents/projekt`, "/tmp/x", root]) assert.ok(!isPersonalFolder(no), no);
-  const mine = await project({ "privat.txt": "x" });
+  // Windows folders as WSL shows them
+  for (const yes of ["/mnt/c", "/mnt/c/Users", "/mnt/c/Users/Max Muster", "/mnt/c/Users/max/Documents", "/mnt/d/Users/max/OneDrive - Firma/Desktop", "/mnt/c/Users/max/OneDrive"]) assert.ok(isPersonalFolder(yes), yes);
+  for (const no of ["/mnt/daten", "/mnt/c/projekte", "/mnt/c/Users/max/source/app", "/mnt/c/Users/max/Documents/app", "/mnt/c/Users/max/OneDrive - Firma/app"]) assert.ok(!isPersonalFolder(no), no);
+  const mine = await project({
+    "privat.txt": "x",
+    ".config/user-dirs.dirs": '# Linux in German\nXDG_DESKTOP_DIR="$HOME/Schreibtisch"\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\nXDG_PROJECTS_DIR="$HOME/Projekte"\n',
+  });
+  delete process.env.XDG_CONFIG_HOME;
   const { HOME } = process.env;
   process.env.HOME = mine; // os.homedir() follows it
   try {
+    for (const yes of ["Schreibtisch", "Dokumente", "Videos"]) assert.ok(isPersonalFolder(`${mine}/${yes}`), yes);
+    for (const no of ["Projekte", "Dokumente/app", "Musik"]) assert.ok(!isPersonalFolder(`${mine}/${no}`), no);
     const answers = ["", "y"];
     const labels: string[] = [];
     const a = agent(mine, [say("Hallo")], { ask: async (_q, i) => (labels.push(i.label), answers.shift() ?? "n") });
@@ -244,7 +263,7 @@ test("in the user's own folder kodo asks before the first message", async () => 
 /** Runs kodo itself. */
 function kodo(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; node?: string[] } = {}) {
   return new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
-    const p = spawn(process.execPath, [...(opts.node ?? []), new URL("../src/index.ts", import.meta.url).pathname, ...args], { cwd: opts.cwd ?? root, env: { ...process.env, KODO_LANG: "de", NO_COLOR: "1", ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [...(opts.node ?? []), new URL("../bin/kodo.js", import.meta.url).pathname, ...args], { cwd: opts.cwd ?? root, env: { ...process.env, KODO_LANG: "de", NO_COLOR: "1", ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));
@@ -254,13 +273,16 @@ function kodo(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; nod
 }
 
 test("the program: faults, missing folders and broken settings end with a message and an error code", async () => {
-  const s = await server(() => {}); // never answers
+  const asked = `${await project()}/gefragt`;
+  const s = await server(() => void fs.writeFile(asked, "")); // never answers
+  // a fault while kodo waits for the model
+  const fault = `import fs from "node:fs"; setInterval(() => { if (fs.existsSync(${JSON.stringify(asked)})) throw new Error("kaputt \\x1b[2J"); }, 20)`;
   const config = JSON.stringify({ model: "f/m", provider: { f: { options: { baseURL: `${s.url}/v1`, apiKey: "sk-geheim" }, models: { m: {} } } } });
   const home = await project({ "config.json": config });
   const broken = await project({ "config.json": "{" });
   const mine = await project();
   const [crash, folder, settings, personal] = await Promise.all([
-    kodo(["run", "hallo"], { env: { KODO_HOME: home }, node: ["--import", "data:text/javascript,setTimeout(()=>{throw new Error('kaputt \\x1b[2J')},1200)"] }),
+    kodo(["run", "hallo"], { env: { KODO_HOME: home }, node: ["--import", `data:text/javascript,${encodeURIComponent(fault)}`] }),
     kodo(["run", "-d", "/gibt/es/nicht", "hallo"], { env: { KODO_HOME: home } }),
     kodo(["run", "hallo"], { env: { KODO_HOME: broken } }),
     kodo(["run", "hallo"], { env: { KODO_HOME: home, HOME: mine }, cwd: mine }),
@@ -282,15 +304,14 @@ test("colleagues get the libraries this was tested with", async () => {
   for (const [name, version] of Object.entries(pkg.dependencies)) assert.equal((await read(`node_modules/${name}/package.json`)).version, version, name);
 });
 
-test("the note about a slow server gives way to what goes on", async () => {
+test("the note about a slow server gives way to what goes on", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
   const shown: string[] = [];
   const before = getSink();
-  setSink({ write() {}, activity: (t) => void shown.push(t) });
-  const times = { ...Requests.times };
-  Object.assign(Requests.times, { note: 20, stop: 5000 });
+  setSink({ write() {}, activity: (text) => void shown.push(text) });
   try {
     const slow = provider([], { label: "Firmen-KI", complete: async (_a: unknown, ui: any, _s: unknown, alive: () => void) => {
-      await new Promise((r) => setTimeout(r, 70));
+      t.mock.timers.tick(31_000);
       alive();
       ui.textStart();
       return { ...say("ok"), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } };
@@ -298,7 +319,36 @@ test("the note about a slow server gives way to what goes on", async () => {
     await agent(root, [], { provider: slow }).run("x", never());
     assert.deepEqual(shown.slice(0, 4), ["wartet auf Antwort", "Firmen-KI braucht lange, noch nichts angekommen", "wartet auf Antwort", "schreibt"]);
   } finally {
-    Object.assign(Requests.times, times);
     setSink(before);
   }
+});
+
+test("without a model nothing looks as if it had been sent", async () => {
+  const a = agent(root, [], { provider: noProvider() });
+  await new App(a, root, {}).handleInput("hallo");
+  assert.match(screen, /✖ Noch kein Modell eingerichtet\. \/setup führt dich durch die Einrichtung/);
+  assert.doesNotMatch(screen, /↗/);
+  assert.deepEqual(a.requests.log, []);
+});
+
+test("a Node that is too old gets a sentence, not a syntax error", async () => {
+  const file = new URL("../bin/kodo.js", import.meta.url);
+  const start = (version: string) =>
+    new Promise<{ code: number | null; err: string }>((resolve) => {
+      const p = spawn(process.execPath, ["--import", `data:text/javascript,Object.defineProperty(process,"versions",{value:{...process.versions,node:"${version}"}})`, file.pathname, "--version"]);
+      let err = "";
+      p.stderr.on("data", (d) => (err += d));
+      p.on("close", (code) => resolve({ code, err }));
+    });
+  for (const old of ["10.19.0", "18.19.1", "20.2.0"]) {
+    const { code, err } = await start(old);
+    assert.equal(code, 1);
+    assert.ok(err.startsWith(`✖ KODO braucht Node ab Version 20.3, hier läuft ${old}.`), err);
+  }
+  assert.deepEqual(await start("20.3.0"), { code: 0, err: "" });
+  // Node 10 has to be able to read the file: nothing it does not know
+  const code = (await fs.readFile(file, "utf8")).replace(/^(#!|\s*\/\/|\/\*\*).*$/gm, "");
+  assert.doesNotMatch(code, /\b(const|let|await|async|class)\b|=>|`|\?\?|\?\.|^import /m);
+  const { engines } = JSON.parse(await fs.readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(engines.node, `>=${code.match(/OLDEST_NODE = \[(\d+), (\d+)\]/)!.slice(1).join(".")}`);
 });

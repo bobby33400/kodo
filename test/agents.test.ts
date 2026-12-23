@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
-import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen } from "./helpers.ts";
+import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen, until } from "./helpers.ts";
 import { Agent } from "../src/agent.ts";
 import { App } from "../src/app.ts";
 import { loadAgents } from "../src/agent/subagent-files.ts";
@@ -81,17 +81,21 @@ test("several run at once, results stay in order, failures stay with their agent
   const root = await project();
   let running = 0;
   let most = 0;
-  const slow = (ms: number, end: unknown) => async () => {
+  const ended: string[] = [];
+  /** Goes on once three are running, and ends after the one named. */
+  const slow = (name: string, after: string, end: unknown) => async () => {
     most = Math.max(most, ++running);
-    await new Promise((r) => setTimeout(r, ms));
+    if (name !== "E") await until(() => most === 3 && (!after || ended.includes(after)));
     running--;
+    ended.push(name);
     return end;
   };
   const { a } = team(root, [both(go("explore", "A"), go("review", "B"), go("kenn-ich-nicht", "C"), go("explore", "D"), go("explore", "E")), say()], {
-    A: [slow(60, say("a"))], B: [slow(20, new Error("down"))], D: [slow(10, say("d"))], E: [slow(5, say("e"))],
+    A: [slow("A", "B", say("a"))], B: [slow("B", "D", new Error("down"))], D: [slow("D", "", say("d"))], E: [slow("E", "", say("e"))],
   });
   await a.run("x", never());
   assert.equal(most, 3); // four at a time, one of them does not exist
+  assert.deepEqual(ended, ["D", "B", "A", "E"]);
   const r = (a.messages.at(-2) as any).content;
   assert.deepEqual(r.map((x: any) => x.content).filter((_: string, i: number) => i !== 1 && i !== 2), ["a", "d", "e"]);
   assert.match(r[1].content, /Modell nicht verfügbar.*down/);
@@ -101,10 +105,11 @@ test("several run at once, results stay in order, failures stay with their agent
 test("aborting stops them all and leaves a usable conversation", async () => {
   const root = await project();
   const ac = new AbortController();
-  const hang = (signal: AbortSignal) => new Promise((_r, no) => signal.addEventListener("abort", () => no(new Error("aborted"))));
+  let hanging = 0;
+  const hang = (signal: AbortSignal) => (hanging++, new Promise((_r, no) => signal.addEventListener("abort", () => no(new Error("aborted")))));
   const { a } = team(root, [both(go("explore", "A"), go("explore", "B")), say("weiter")], { A: [hang], B: [hang] });
-  setTimeout(() => ac.abort(), 30);
   resetScreen();
+  void until(() => hanging === 2).then(() => ac.abort());
   await a.run("x", ac.signal);
   assert.match(screen, /abgebrochen/);
   await a.run("y", never());

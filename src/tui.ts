@@ -22,7 +22,7 @@ import { emitKeypressEvents } from "node:readline";
 import { PassThrough } from "node:stream";
 import type { AskInfo } from "./agent.ts";
 import type { App } from "./app.ts";
-import { clipboardImage, editText, editorCommand } from "./external.ts";
+import { clipboardImage, clipboardProgram, editText, editorCommand } from "./external.ts";
 import type { Suggestion } from "./menu.ts";
 import { loadPrefs, savePrefs } from "./prefs.ts";
 import { clean, cleanLine } from "./safety.ts";
@@ -54,6 +54,8 @@ type Question = AskInfo & {
 const QUIT_MS = 3000;
 /** how long a note stays in the status bar */
 const NOTE_MS = 4000;
+/** nobody can read a question and decide faster than this */
+const UNSEEN_MS = 300;
 
 export class Tui {
   readonly app: App;
@@ -72,8 +74,11 @@ export class Tui {
   aside: SideQuestion | null = null;
   /** the user's text while a question or the search uses the input box */
   setAside = "";
-  /** the user was in the middle of typing when the question appeared */
+  /** the user was in the middle of a sentence when the question appeared */
   typingOn = false;
+  /** the question has just appeared while keys were being pressed: until then they cannot be meant for it */
+  unseenUntil = 0;
+  private answeredAt = 0;
   /** text pasted so far, null = no paste going on */
   pasting: string | null = null;
 
@@ -361,7 +366,8 @@ export class Tui {
   /**
    * Question from the agent or a command, answered in the input box. Whatever
    * the user was typing is set aside and comes back afterwards; keys from a
-   * sentence still being typed go there too, so they can never answer it.
+   * sentence still being typed go there too, so they can never answer it
+   * (see stillTyping() in tui/keys.ts).
    */
   private ask(info: AskInfo): Promise<string> {
     return new Promise((resolve) => {
@@ -370,7 +376,9 @@ export class Tui {
       this.setAside = this.input.text;
       if (info.kind !== "input") this.notify(`kodo: ${info.label}`, 0);
       // kodo's own questions follow a key press of the user: what comes next is the answer
-      this.typingOn = info.kind !== "input" && Date.now() - this.lastKeyAt < 1200;
+      const keysRecently = info.kind !== "input" && Date.now() - this.lastKeyAt < 1200;
+      this.typingOn = keysRecently && !!this.setAside && this.lastKeyAt > this.answeredAt;
+      this.unseenUntil = keysRecently ? Date.now() + UNSEEN_MS : 0;
       this.setInput(info.initial ?? "");
       this.scheduleRender();
     });
@@ -380,6 +388,7 @@ export class Tui {
   answerQuestion(answer: string) {
     const q = this.question!;
     this.question = null;
+    this.answeredAt = Date.now();
     this.setInput(this.setAside);
     this.setAside = "";
     q.resolve(answer);
@@ -506,7 +515,7 @@ export class Tui {
   async pasteImage() {
     const file = await clipboardImage();
     if (file) return this.insert(this.pictureToken(file));
-    this.note(tr`In der Zwischenablage ist kein Bild`);
+    this.note(clipboardProgram()?.installed ? tr`In der Zwischenablage ist kein Bild` : tr`An Bilder in der Zwischenablage kommt kodo hier nicht heran · /doctor`);
   }
 
   /** Placeholder in the text that stands for a picture. */

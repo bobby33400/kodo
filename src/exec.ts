@@ -1,6 +1,7 @@
 /** Run shell commands so that timeouts and aborts end the whole process tree. */
 import { tr } from "./i18n.ts";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 
 export interface ExecResult {
   output: string;
@@ -11,6 +12,9 @@ export interface ExecResult {
   /** the shell ended, but something it started is still running */
   background: boolean;
 }
+
+/** bash. Where there is none, e.g. in Alpine Linux, the simple shell every system has. */
+export const SHELL = ["/bin", ...(process.env.PATH ?? "").split(":").filter((d) => d.startsWith("/"))].map((d) => `${d}/bash`).find((p) => existsSync(p)) ?? "/bin/sh";
 
 const MAX_KEEP = 2_000_000;
 /** process groups that may still be alive; ended when kodo exits */
@@ -26,7 +30,7 @@ function killGroup(pid: number) {
 }
 
 /**
- * Run a command with bash and collect its output. Never throws: failure, timeout and abort are in the result.
+ * Run a command with SHELL and collect its output. Never throws: failure, timeout and abort are in the result.
  * Returns when the shell ends, even if something it started in the background goes on.
  */
 export function runCommand(
@@ -37,7 +41,7 @@ export function runCommand(
     const r: ExecResult = { output: "", code: null, timedOut: false, aborted: false, background: false };
     if (opts.signal.aborted) return resolve({ ...r, aborted: true });
     // own process group: killing it also ends everything the shell started
-    const child = spawn("/bin/bash", ["-c", command], {
+    const child = spawn(SHELL, ["-c", command], {
       cwd: opts.cwd,
       env: opts.env ?? process.env,
       stdio: ["ignore", "pipe", "pipe"],

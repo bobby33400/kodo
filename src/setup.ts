@@ -16,6 +16,7 @@ import { c, out } from "./ui.ts";
 export function noProvider(): Provider {
   const missing = () => new Error(tr`Noch kein Modell eingerichtet. /setup führt dich durch die Einrichtung.`);
   return {
+    missing,
     name: "openai",
     label: "–",
     endpoint: "–",
@@ -106,7 +107,14 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
   if (!agent.opts.ask) throw new Error(tr`Die Einrichtung braucht ein Terminal.`);
   const ask = async (info: Omit<AskInfo, "kind" | "options" | "other"> & { options?: AskInfo["options"]; other?: string }) =>
     (await agent.opts.ask!(`${info.label} `, { kind: "input", options: [], other: "", ...info }).catch(() => "")).trim();
-  const choose = (label: string, options: [string, string][]) => ask({ label, options: options.map(([key, text]) => ({ key, text })), other: tr`oder Nummer tippen` });
+  /** Number of the chosen answer; "" = cancelled. */
+  const choose = async (label: string, options: [string, string][]) => {
+    for (;;) {
+      const answer = await ask({ label, options: options.map(([key, text]) => ({ key, text })), other: tr`oder Nummer tippen` });
+      if (!answer || options.some(([key]) => key === answer)) return answer;
+      out(c.yellow(tr`Bitte mit ↑ ↓ wählen oder eine Nummer von 1 bis ${options.length} tippen.\n`));
+    }
+  };
   const cancelled = () => (out(c.gray(tr`Einrichtung abgebrochen, nichts gespeichert.\n`)), false);
   const askKey = (label: string) => ask({ label, secret: true, other: tr`einfügen (wird verdeckt) oder env:NAME für eine Umgebungsvariable` });
 
@@ -133,7 +141,7 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
     ["3", "OpenAI"],
     ["4", "Claude (Anthropic)"],
   ]);
-  if (!["1", "2", "3", "4"].includes(kind)) return cancelled();
+  if (!kind) return cancelled();
   const anthropic = kind === "4";
   let name = { "2": "Ollama", "3": "OpenAI", "4": "Claude" }[kind] ?? "";
   let base = { "2": "http://localhost:11434/v1", "3": "https://api.openai.com/v1", "4": "https://api.anthropic.com/v1" }[kind] ?? "";

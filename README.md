@@ -1,6 +1,6 @@
 # kodo
 
-Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node ≥ 23.6 führt `.ts` direkt aus). Als fertiges Paket läuft kodo ab Node 20.
+Ein schlanker Coding-Agent fürs Terminal im Stil von opencode. Läuft mit **Claude** oder **OpenAI** – und über `OPENAI_BASE_URL` mit jedem OpenAI-kompatiblen Server (Ollama, OpenRouter, LM Studio, Groq …). TypeScript, offizielle SDKs (`@anthropic-ai/sdk`, `openai`) plus `zod`, kein Build-Schritt (Node führt `.ts` seit 22.18 direkt aus). Als fertiges Paket läuft kodo ab Node 20.3, auf macOS und Linux.
 
 ## Installation
 
@@ -8,7 +8,7 @@ Mit dem fertigen Paket, für Kollegen und Admins: **[INSTALL.md](INSTALL.md)**, 
 
 ### 1. Installieren
 
-Mit Node ab 23.6:
+Mit Node ab 22.18:
 
 ```bash
 cd kodo
@@ -31,7 +31,7 @@ kodo fragt der Reihe nach:
 
 Danach testet kodo das Modell mit einer kurzen Anfrage ohne deine Daten und speichert alles in `~/.kodo/config.json`, nur für dich lesbar. Hat der Admin eine Freigabeliste eingerichtet, fragt kodo nur nach dem Key.
 
-Ändern geht später mit `/setup`, das wirkt sofort. Oder von Hand, danach kodo neu starten; auf dem Mac öffnet das die Datei:
+Ändern geht später mit `/setup`, das wirkt sofort. Oder von Hand, danach kodo neu starten. Auf dem Mac öffnet das die Datei, unter Linux `nano ~/.kodo/config.json`:
 
 ```bash
 open -e ~/.kodo/config.json
@@ -119,7 +119,7 @@ Prüfung 0/1
 | Esc Esc | bei leerer Eingabe: zu einer früheren Nachricht zurück und sie ändern (`/rewind`) |
 | Strg+C | abbrechen; Eingabe leeren (↑ holt sie zurück); bei leerer Eingabe zweimal: beenden |
 | Strg+G | Nachricht im eigenen Editor schreiben (`$VISUAL` oder `$EDITOR`) |
-| Strg+V | Bild aus der Zwischenablage anhängen (macOS); Text fügst du wie gewohnt mit Cmd+V ein |
+| Strg+V | Bild aus der Zwischenablage anhängen; Text fügst du wie gewohnt mit Cmd+V ein, unter Linux mit Strg+Umschalt+V |
 | Strg+O | Tool-Ausgaben und Datenfluss auf- und zuklappen |
 | Strg+B | Seitenleiste ein- und ausblenden |
 | Strg+F | im Verlauf suchen, auch in zugeklappten Ausgaben (↑ ältere, ↓ neuere Treffer, Esc beendet) |
@@ -129,9 +129,11 @@ Prüfung 0/1
 
 Rückfragen beantwortest du mit ↑ ↓ und Enter, mit `y` (ja), `a` (immer), `n` (nein) und Enter oder mit Feedback als Text.
 
-**Kopieren mit der Maus:** Text markieren und loslassen, schon ist er in der Zwischenablage. Die Markierung verschwindet, und unten steht kurz „✓ Kopiert“. Doppelklick nimmt ein Wort oder einen Pfad, Dreifachklick die ganze Zeile. Das geht im Verlauf, im Eingabefeld und in der Seitenleiste. Umbrochene Zeilen kommen wieder als eine an, Code ohne Rahmen. Hältst du die Maus am oberen oder unteren Rand, scrollt der Verlauf weiter. Ein Klick ins Eingabefeld setzt den Cursor. Über SSH muss das Terminal OSC 52 unterstützen.
+**Kopieren mit der Maus:** Text markieren und loslassen, schon ist er in der Zwischenablage. Die Markierung verschwindet, und unten steht kurz „✓ Kopiert“. Doppelklick nimmt ein Wort oder einen Pfad, Dreifachklick die ganze Zeile. Das geht im Verlauf, im Eingabefeld und in der Seitenleiste. Umbrochene Zeilen kommen wieder als eine an, Code ohne Rahmen. Hältst du die Maus am oberen oder unteren Rand, scrollt der Verlauf weiter. Ein Klick ins Eingabefeld setzt den Cursor.
 
-Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste** (je nach Terminal **Fn** oder Umschalt). Ohne Maus in kodo: `KODO_MOUSE=0 kodo`. Die alte zeilenweise Ansicht gibt es mit `kodo --classic` (oder `KODO_UI=classic`).
+Unter Linux braucht das `xclip` (X11) oder `wl-clipboard` (Wayland). Fehlt es oder läuft kodo über SSH, kopiert das Terminal, wenn es OSC 52 kann. `/doctor` sagt, was bei dir gilt.
+
+Die Markierung des Terminals selbst bekommst du mit gedrückter **Umschalttaste**, auf dem Mac mit **Option** (je nach Terminal **Fn**). Ohne Maus in kodo: `KODO_MOUSE=0 kodo`. Die alte zeilenweise Ansicht gibt es mit `kodo --classic` (oder `KODO_UI=classic`).
 
 ## Funktionen
 
@@ -328,7 +330,7 @@ Achte besonders auf SQL, Pfade und Rechteprüfungen.
 `.env`, `.envrc`, private Schlüssel, `.npmrc`, `.git-credentials`, `*.tfvars`, `kubeconfig`, `.git/`, `.ssh/` und Ähnliches gibt kodo nur nach ausdrücklicher Freigabe an das Modell, auch mit `--yolo`. Die Suche überspringt sie. Erkannt werden sie am Namen; ein Passwort in `config.ts` erkennt kodo nicht. Ein freigegebener Shell-Befehl wie `cat .env` kann sie ebenfalls lesen.
 
 ### Dein persönlicher Ordner
-Startest du kodo nicht in einem Projekt, sondern in deinem Benutzerordner oder in „Dokumente“, „Downloads“ usw., fragt es vor der ersten Nachricht nach. Dort könnte es sonst alles Private lesen. `kodo run` arbeitet dort nur, wenn du den Ordner mit `-d` ausdrücklich nennst.
+Startest du kodo nicht in einem Projekt, sondern in deinem Benutzerordner oder in „Dokumente“, „Downloads“ usw. (in WSL auch in denen von Windows), fragt es vor der ersten Nachricht nach. Dort könnte es sonst alles Private lesen. `kodo run` arbeitet dort nur, wenn du den Ordner mit `-d` ausdrücklich nennst.
 
 ### Fremde Ordner
 Bringt ein Ordner ein eigenes `.git` mit, zum Beispiel aus einer ZIP-Datei, können darin Programme eingetragen sein (Filter, Hooks). kodo startet sie nicht. Nur bei `/commit` laufen Hooks wie gewohnt; kodo nennt sie vorher und fragt. Mit eigenen Filtern des Ordners committet kodo gar nicht. Filter aus deinen eigenen Git-Einstellungen, etwa Git LFS, funktionieren weiter.
@@ -353,10 +355,12 @@ sudo chmod 755 "/Library/Application Support/kodo"
 sudo chmod 644 "/Library/Application Support/kodo/policy.json"
 ```
 
+Unter Linux genauso mit `/etc/kodo` und `root:root`, die Befehle stehen in [INSTALL.md](INSTALL.md#2-freigabeliste-einrichten).
+
 Was kodo dann durchsetzt:
 - Anbieter und Endpunkte kommen **nur** aus der Richtlinie. Adressen aus `~/.kodo/config.json`, aus einer `kodo.json` im Projekt oder aus Umgebungsvariablen (`OPENAI_BASE_URL` …) werden ignoriert (mit Hinweis). Aus der Nutzerkonfiguration wird nur der **API-Key** übernommen (oder aus der in `apiKeyEnv` genannten Variable).
 - **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu und folgt keinen Weiterleitungen. (Shell-Befehle wie `curl` erfasst sie nicht; dafür gibt es Rückfrage und Sperrregeln.)
-- Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst – oder bei Fehlern in der Datei – **startet kodo nicht**. Nur `https` ist erlaubt (Ausnahme: localhost).
+- Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst **startet kodo nicht**. Dasselbe gilt bei Fehlern in der Datei und wenn der Nutzer sie nicht lesen darf. Nur `https` ist erlaubt (Ausnahme: localhost).
 - **YouTrack** ist gesperrt, solange es nicht in der Richtlinie steht: `"youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC"] }`. Ohne `projects` gelten alle Projekte, die der Nutzer sehen darf. Der Nutzer trägt nur seinen Token ein.
 - `/richtlinie` zeigt die aktive Liste. `KODO_POLICY_FILE=…` wirkt nur, wenn keine Systemrichtlinie existiert (zum Testen) – eine Admin-Richtlinie lässt sich damit nicht umgehen.
 

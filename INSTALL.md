@@ -6,11 +6,11 @@ KODO ist ein Coding-Agent fürs Terminal. Er liest und ändert Dateien in deinem
 - [Für den Admin](#für-den-admin): Paket verteilen, Freigabeliste einrichten
 - [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
 
-> **Stand:** frühe Version. Getestet auf macOS. Linux sollte laufen, ist aber nicht getestet. Windows geht nur über WSL, ebenfalls ungetestet.
+> **Stand:** frühe Version. Getestet auf macOS und Linux (Debian 12 mit Node 20, 22 und 24, dazu Alpine). Windows geht nur über WSL und ist ungetestet.
 
 ## Für Kollegen
 
-**Du brauchst:** Node.js ab Version 20, die Datei `kodo-<version>.tgz` und deinen eigenen API-Key.
+**Du brauchst:** Node.js ab Version 20.3, die Datei `kodo-<version>.tgz` und deinen eigenen API-Key.
 
 ### 1. Installieren
 
@@ -19,6 +19,8 @@ Node prüfen (fehlt es: <https://nodejs.org>):
 ```bash
 node --version
 ```
+
+Ubuntu und Debian bringen oft ein zu altes Node mit (Ubuntu 24.04 zum Beispiel 18). Dann hilft [nvm](https://github.com/nvm-sh/nvm): `nvm install 24`.
 
 KODO installieren, im Ordner mit der Datei. `<version>` durch die Zahl im Dateinamen ersetzen:
 
@@ -41,6 +43,12 @@ Der Key ist beim Eintippen verdeckt und steht danach in `~/.kodo/config.json`, d
 
 ```bash
 open -e ~/.kodo/config.json
+```
+
+Unter Linux:
+
+```bash
+nano ~/.kodo/config.json
 ```
 
 Speichern und KODO neu starten, dann gelten die Änderungen.
@@ -103,12 +111,18 @@ Einstellungen und API-Key liegen dann noch in `~/.kodo`. Lösche den Ordner, wen
 
 ### 1. Paket bauen
 
-Im Quellordner, danach die entstandene Datei `kodo-<version>.tgz` verteilen:
+Im Quellordner, mit Node ab 22.18. Danach die entstandene Datei `kodo-<version>.tgz` verteilen:
 
 ```bash
 npm ci
 npm test
 npm pack
+```
+
+Mit Docker lässt sich alles auch unter Linux prüfen, mit Node 20, 22 und 24. Das dauert etwa eine Minute:
+
+```bash
+test/linux.sh
 ```
 
 Das Paket enthält keinen API-Key und keine Einstellungen. Die drei Bibliotheken, die KODO braucht (`@anthropic-ai/sdk`, `openai`, `zod`), liegen mit im Paket, genau in den getesteten Versionen. Bei der Installation wird deshalb nichts aus dem Internet geladen.
@@ -141,7 +155,7 @@ Inhalt, mit euren Werten:
   "allowHistory": false,
   "denyCommands": ["git push *"],
   "youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC", "DEF"] },
-  "latestVersion": "0.12.0",
+  "latestVersion": "0.12.1",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```
@@ -164,7 +178,17 @@ sudo chmod 755 "/Library/Application Support/kodo"
 sudo chmod 644 "/Library/Application Support/kodo/policy.json"
 ```
 
-Auf Linux genauso mit `/etc/kodo` und `root:root`. Für viele Rechner eignet sich eure Geräteverwaltung (MDM).
+Auf Linux:
+
+```bash
+sudo mkdir -p /etc/kodo
+sudo cp policy.json /etc/kodo/policy.json
+sudo chown -R root:root /etc/kodo
+sudo chmod 755 /etc/kodo
+sudo chmod 644 /etc/kodo/policy.json
+```
+
+Die Rechte sind wichtig: Kann ein Nutzer die Datei nicht lesen, startet KODO bei ihm nicht, statt ohne Freigabeliste weiterzumachen. Für viele Rechner eignet sich eure Geräteverwaltung (MDM).
 
 Prüfen: `kodo` starten und `/richtlinie` eingeben. Dort muss „Admin-Richtlinie aktiv“ mit diesem Pfad stehen.
 
@@ -199,6 +223,7 @@ Als Erstes immer `kodo doctor` ausführen.
 
 | Meldung oder Problem | Lösung |
 |---|---|
+| „KODO braucht Node ab Version 20.3“ | Neueres Node installieren, siehe [Installieren](#1-installieren) |
 | `EACCES` bei der Installation | npm darf nicht in den Systemordner schreiben. Node über Homebrew oder nvm installieren, dann geht es ohne `sudo`. |
 | `kodo: command not found` | Neues Terminal öffnen. Hilft das nicht: Der Ordner `bin` unter dem Pfad, den `npm prefix -g` zeigt, fehlt im `PATH`. |
 | Noch kein Modell eingerichtet | `kodo setup` ausführen |
@@ -208,12 +233,12 @@ Als Erstes immer `kodo doctor` ausführen.
 | `/youtrack` zeigt keine Tickets | Es sucht mit `for: me #Unresolved`. Heißt das Feld für den Bearbeiter bei euch anders, selbst suchen: `/youtrack project: ABC #Unresolved` |
 | Modell nicht verfügbar | Der Server ist nicht erreichbar oder kennt das Modell nicht. VPN prüfen. KODO wechselt absichtlich nicht auf ein anderes Modell. |
 | Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
-| Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |
+| Admin-Richtlinie ist nicht vor Änderungen geschützt oder kann nicht gelesen werden | Besitzer und Rechte von Ordner und Datei wie oben setzen (Admin) |
 | „kodo ist abgestürzt“ | Bitte die angezeigten Zeilen weitergeben, mit dem, was du zuletzt getan hast. Danach KODO neu starten |
 | „braucht lange, noch nichts angekommen“ | Der KI-Server ist langsam oder überlastet. Warten oder mit Esc abbrechen |
 | „ist kein Projekt, sondern dein persönlicher Ordner“ | KODO beenden, mit `cd` in den Projektordner wechseln und neu starten |
 | Anzeige ist durcheinander | Strg+L zeichnet neu |
 | Seitenleiste mit den Schritten fehlt | Strg+B blendet sie ein. Das Fenster braucht mindestens 80 Spalten. |
-| Markierter Text landet nicht in der Zwischenablage | `/copy` nutzen, oder beim Markieren die Option-Taste (je nach Terminal Fn) halten und normal kopieren |
+| Markierter Text landet nicht in der Zwischenablage | `/doctor` sagt, was fehlt, unter Linux meist `xclip` oder `wl-clipboard`. Es geht auch ohne: beim Markieren Umschalt (auf dem Mac Option, je nach Terminal Fn) halten und normal kopieren |
 
 Mehr zu allen Funktionen steht in der [README](README.md).

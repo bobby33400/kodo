@@ -25,7 +25,7 @@ import { runSetup } from "./setup.ts";
 import { isTicket, ticketName } from "./ticket-id.ts";
 import { MAX_HITS, type TicketHit } from "./youtrack.ts";
 import { setupYouTrack } from "./youtrack-setup.ts";
-import { toClipboard } from "./external.ts";
+import { askedTerminal, toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, commitPrograms, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
 import { aboutAgent, agentOrigin, createAgent, loadAgents } from "./agent/subagent-files.ts";
@@ -435,8 +435,9 @@ export const COMMANDS: Command[] = [
         if (!b) return void out(c.gray(blocks.length ? tr`Die Antwort hat nur ${count(blocks.length, tr`Code-Block`, tr`Code-Blöcke`)}.\n` : tr`Die letzte Antwort enthält keinen Code-Block.\n`));
         text = b.text;
       }
-      const ok = await toClipboard(text);
-      out(ok ? c.green(tr`✓ Kopiert (${count(lineCount(text), tr`Zeile`, tr`Zeilen`)}).\n`) : c.red(tr`Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n`));
+      const how = await toClipboard(text);
+      if (how === "failed") return void out(c.red(tr`Zwischenablage nicht verfügbar` + "\n"));
+      out(c.green(tr`✓ Kopiert (${count(lineCount(text), tr`Zeile`, tr`Zeilen`)}).`) + (how === "asked" ? c.gray(` ${askedTerminal()}`) : "") + "\n");
     },
   },
   {

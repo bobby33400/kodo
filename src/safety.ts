@@ -1,6 +1,6 @@
 /** Project boundary, secret files and safe terminal output. */
 import { tr } from "./i18n.ts";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
@@ -75,7 +75,20 @@ export async function isSensitiveFile(root: string, abs: string): Promise<boolea
 }
 
 /** Folders of every user in which hardly anyone keeps a project directly. */
-const PRIVATE_FOLDERS = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public"];
+const PRIVATE_FOLDERS = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Videos"];
+
+/** Linux names them in the user's language, e.g. "Dokumente", and keeps a list of them. */
+function localFolders(home: string): string[] {
+  try {
+    const list = readFileSync(nodePath.join(process.env.XDG_CONFIG_HOME || nodePath.join(home, ".config"), "user-dirs.dirs"), "utf8");
+    return [...list.matchAll(/^XDG_(?:DESKTOP|DOCUMENTS|DOWNLOAD|MUSIC|PICTURES|PUBLICSHARE|TEMPLATES|VIDEOS)_DIR="\$HOME\/(.+?)\/?"$/gm)].map((m) => m[1]!);
+  } catch {
+    return []; // a Mac or a server
+  }
+}
+
+/** The user's folders in Windows as WSL shows them, and those above. "OneDrive – Firma" can hold documents and desktop as well. */
+const WINDOWS_FOLDERS = /^\/mnt\/[a-z](\/Users(\/[^/]+(\/OneDrive[^/]*)?(\/(Desktop|Documents|Dokumente|Downloads|Music|Musik|Pictures|Bilder|Videos))?)?)?$/i;
 
 /** Is this the user's own folder, one above it, or one like "Documents"? Then everything private would be in reach. */
 export function isPersonalFolder(folder: string): boolean {
@@ -88,7 +101,8 @@ export function isPersonalFolder(folder: string): boolean {
     }
   }) as [string, string];
   if (!escapes(root, home)) return true;
-  return PRIVATE_FOLDERS.includes(nodePath.relative(home, root)) && !existsSync(nodePath.join(root, ".git"));
+  const personal = [...PRIVATE_FOLDERS, ...localFolders(home)].includes(nodePath.relative(home, root)) || WINDOWS_FOLDERS.test(root);
+  return personal && !existsSync(nodePath.join(root, ".git"));
 }
 
 const SECRET_ENV = /(API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;

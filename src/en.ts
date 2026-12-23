@@ -446,8 +446,6 @@ export const en: Record<string, string> = {
     "lines",
   "Zusammenfassung des Verlaufs":
     "Summary of the conversation",
-  "Zwischenablage nicht verfügbar (pbcopy/xclip fehlt).\n":
-    "Clipboard not available (pbcopy/xclip missing).\n",
   "[Automatische Prüfung nach deinen Änderungen ist fehlgeschlagen. Behebe die Ursache; ändere nicht die Prüfung selbst. Wenn der Fehler nichts mit deiner Änderung zu tun hat, sag das.]\n\n{0}":
     "[The automatic check after your changes failed. Fix the cause; do not change the check itself. If the failure has nothing to do with your change, say so.]\n\n{0}",
   "[Der Benutzer hat im Projektordner `{0}` ausgeführt ({1}). Ausgabe:]\n```\n{2}\n```":
@@ -739,6 +737,8 @@ export const en: Record<string, string> = {
   "Die Adresse darf keine Zugangsdaten enthalten.": "The address must not contain credentials.",
   "Die Einrichtung braucht ein Terminal.": "Setup needs a terminal.",
   "oder Nummer tippen": "or type a number",
+  "Bitte mit ↑ ↓ wählen oder eine Nummer von 1 bis {0} tippen.\n":
+    "Please choose with ↑ ↓ or type a number from 1 to {0}.\n",
   "Einrichtung abgebrochen, nichts gespeichert.\n": "Setup cancelled, nothing saved.\n",
   "einfügen (wird verdeckt) oder env:NAME für eine Umgebungsvariable": "paste it (stays hidden) or env:NAME for an environment variable",
   "Einrichtung": "Setup",
@@ -778,6 +778,8 @@ export const en: Record<string, string> = {
   "{0} ist keine Textdatei ({1} Bytes). Bilder kann der Benutzer mit @ anhängen.": "{0} is not a text file ({1} bytes). The user can attach pictures with @.",
   "\n✖ Der Editor \"{0}\" ließ sich nicht starten oder wurde mit Fehler beendet. Festlegen mit: export EDITOR=…\n": "\n✖ The editor \"{0}\" could not be started or ended with an error. Set one with: export EDITOR=…\n",
   "In der Zwischenablage ist kein Bild": "There is no picture in the clipboard",
+  "An Bilder in der Zwischenablage kommt kodo hier nicht heran · /doctor":
+    "kodo cannot reach pictures in the clipboard here · /doctor",
   "[Bild {0}: {1}]": "[Picture {0}: {1}]",
   "Nochmal Esc: frühere Nachricht ändern": "Esc again: change an earlier message",
   "Aufgaben": "Tasks",
@@ -895,8 +897,6 @@ export const en: Record<string, string> = {
   "⚠ Beim Commit starten Programme dieses Projekts: {0}\n": "⚠ The commit starts programs of this project: {0}\n",
   "KODO {0} ist verfügbar, du hast {1}. {2}": "KODO {0} is available, you have {1}. {2}",
   "Alles in Ordnung.": "Everything is fine.",
-  "Node {0} ist zu alt": "Node {0} is too old",
-  "Mindestens Version {0} installieren: https://nodejs.org": "Install version {0} or later: https://nodejs.org",
   "Admin-Freigabeliste aktiv: {0}": "Admin allowlist active: {0}",
   "Keine Admin-Freigabeliste (nicht nötig, aber für Firmen empfohlen)": "No admin allowlist (not required, but recommended for companies)",
   "Einstellungen: {0}": "Settings: {0}",
@@ -912,9 +912,17 @@ export const en: Record<string, string> = {
   "Ohne Git gibt es kein /diff und /commit, und /undo erfasst keine Befehle.": "Without Git there is no /diff and /commit, and /undo does not cover commands.",
   "Git-Projekt: {0}": "Git project: {0}",
   "Kein Git-Projekt: {0}": "Not a Git project: {0}",
-  "Zwischenablage über das Terminal (SSH)": "Clipboard through the terminal (SSH)",
+  "Zwischenablage über das Terminal": "Clipboard through the terminal",
+  "Dein Terminal muss das erlauben (OSC 52), in tmux mit: set -s set-clipboard on":
+    "Your terminal has to allow it (OSC 52), in tmux with: set -s set-clipboard on",
   "Zwischenablage": "Clipboard",
-  "Kopieren geht nicht: {0} fehlt": "Copying does not work: {0} is missing",
+  "Kopieren geht nur, wenn dein Terminal es übernimmt: {0} fehlt":
+    "Copying only works if your terminal takes it over: {0} is missing",
+  "Installieren, z. B. mit: sudo apt install {0}": "Install it, e.g. with: sudo apt install {0}",
+  "Git weigert sich, weil der Ordner einem anderen Benutzer gehört: {0}":
+    "Git refuses because the folder belongs to another user: {0}",
+  "Wenn du ihm vertraust: git config --global --add safe.directory \"{0}\"":
+    "If you trust it: git config --global --add safe.directory \"{0}\"",
   "Fenster ist schmal: {0}×{1}": "Window is narrow: {0}×{1}",
   "Ab {0} Spalten passt alles gut.": "From {0} columns on everything fits well.",
   "Fenster: {0}×{1}": "Window: {0}×{1}",
@@ -929,7 +937,8 @@ export const en: Record<string, string> = {
   "Die Antwort hat nur {0}.\n": "The answer has only {0}.\n",
   "Code-Block": "code block",
   "Code-Blöcke": "code blocks",
-  "✓ Kopiert ({0}).\n": "✓ Copied ({0}).\n",
+  "✓ Kopiert ({0}).": "✓ Copied ({0}).",
+  "über das Terminal · kommt nichts an: /doctor": "through the terminal · nothing arrives? /doctor",
   "alles ohne Rückfrage ausführen": "run everything without asking",
   "wieder bei allem nachfragen, auch wo du „Immer“ gewählt hast": "ask about everything again, also where you chose \"always\"",
   "Zurückgenommen: {0}\n": "Taken back: {0}\n",

@@ -7,10 +7,10 @@ import { count, tr } from "./i18n.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
-import nodePath from "node:path";
 import type { Agent } from "./agent.ts";
 import { configPaths, type KodoConfig } from "./config.ts";
-import { isGitRepo } from "./git.ts";
+import { clipboardProgram } from "./external.ts";
+import { gitText, isGitRepo } from "./git.ts";
 import { activePolicy } from "./policy.ts";
 import { loadPrefs } from "./prefs.ts";
 import { clean } from "./safety.ts";
@@ -19,7 +19,6 @@ import { c, out } from "./ui.ts";
 import { VERSION, updateNote } from "./version.ts";
 import { YouTrack, youtrackAccess } from "./youtrack.ts";
 
-const OLDEST_NODE = 20;
 const NARROW_WINDOW = 60;
 
 interface Check {
@@ -37,7 +36,7 @@ const bad = (text: string, hint?: string): Check => ({ state: "bad", text, hint 
 /** Run all checks and print them. `problem` = why no model could be chosen. Returns false if kodo cannot work. */
 export async function runDoctor(agent: Agent | null, config: KodoConfig, root: string, signal: AbortSignal, problem?: string): Promise<boolean> {
   out(`\n${c.bold("KODO " + VERSION)}  ${c.gray(`Node ${process.version} · ${os.platform()} ${os.release()} · ${os.arch()}`)}\n\n`);
-  const checks = [checkNode, checkVersion, checkPolicy, () => checkSettings(config, root), () => checkModel(agent, problem, signal), () => checkYouTrack(config, signal), () => checkGit(root), checkClipboard, checkWindow];
+  const checks = [() => [ok(`Node ${process.versions.node}`)], checkVersion, checkPolicy, () => checkSettings(config, root), () => checkModel(agent, problem, signal), () => checkYouTrack(config, signal), () => checkGit(root), checkClipboard, checkWindow];
   const found: Check[] = [];
   for (const check of checks) {
     for (const result of await check()) {
@@ -57,11 +56,6 @@ function print({ state, text, hint }: Check) {
   const sign = { ok: c.green("✓"), warn: c.yellow("⚠"), bad: c.red("✗") }[state];
   out(`  ${sign} ${clean(text)}\n`);
   if (hint) out(c.gray(`    → ${clean(hint)}\n`));
-}
-
-function checkNode(): Check[] {
-  const major = Number(process.versions.node.split(".")[0]);
-  return major >= OLDEST_NODE ? [ok(`Node ${process.versions.node}`)] : [bad(tr`Node ${process.versions.node} ist zu alt`, tr`Mindestens Version ${OLDEST_NODE} installieren: https://nodejs.org`)];
 }
 
 function checkVersion(): Check[] {
@@ -114,15 +108,18 @@ const runs = (program: string, args: string[]) =>
 async function checkGit(root: string): Promise<Check[]> {
   if (!(await runs("git", ["--version"]))) return [warn(tr`Git fehlt`, tr`Ohne Git gibt es kein /diff und /commit, und /undo erfasst keine Befehle.`)];
   if (await isGitRepo(root)) return [ok(tr`Git-Projekt: ${root}`)];
+  // common in containers and on shared drives; Git names the setting in every language
+  const refused = await gitText(root, ["rev-parse"]).then(() => false, (e: Error) => e.message.includes("safe.directory"));
+  if (refused) return [warn(tr`Git weigert sich, weil der Ordner einem anderen Benutzer gehört: ${root}`, tr`Wenn du ihm vertraust: git config --global --add safe.directory "${root}"`)];
   return [warn(tr`Kein Git-Projekt: ${root}`, tr`Ohne Git gibt es kein /diff und /commit, und /undo erfasst keine Befehle.`)];
 }
 
-async function checkClipboard(): Promise<Check[]> {
-  if (process.env.SSH_CONNECTION) return [ok(tr`Zwischenablage über das Terminal (SSH)`)];
-  const programs = process.platform === "darwin" ? ["pbcopy"] : [process.env.WAYLAND_DISPLAY ? "wl-copy" : "xclip"];
-  const folders = (process.env.PATH ?? "").split(":").filter(Boolean);
-  const found = await Promise.any(programs.flatMap((p) => folders.map((d) => fs.access(nodePath.join(d, p))))).then(() => true, () => false);
-  return [found ? ok(tr`Zwischenablage`) : warn(tr`Kopieren geht nicht: ${programs[0]} fehlt`)];
+function checkClipboard(): Check[] {
+  const program = clipboardProgram();
+  if (program?.installed) return [ok(tr`Zwischenablage`)];
+  const terminal = tr`Dein Terminal muss das erlauben (OSC 52), in tmux mit: set -s set-clipboard on`;
+  if (!program) return [{ ...ok(tr`Zwischenablage über das Terminal`), hint: terminal }];
+  return [warn(tr`Kopieren geht nur, wenn dein Terminal es übernimmt: ${program.name} fehlt`, tr`Installieren, z. B. mit: sudo apt install ${program.name === "wl-copy" ? "wl-clipboard" : program.name}`)];
 }
 
 function checkWindow(): Check[] {

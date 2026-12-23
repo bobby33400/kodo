@@ -3,7 +3,7 @@
  * area where it began: conversation, input box, or anything else on screen.
  */
 import { tr } from "../i18n.ts";
-import { toClipboard } from "../external.ts";
+import { askedTerminal, toClipboard } from "../external.ts";
 import { cut, indexAt, invert, order, tidy, wordAt, type Spot } from "../select.ts";
 import { displayWidth, padTo, stripAnsi } from "../text.ts";
 import type { Tui } from "../tui.ts";
@@ -238,9 +238,13 @@ export class Mouse {
 
   private async toClipboard(text: string) {
     const lines = text.split("\n").length;
-    const ok = await toClipboard(text);
+    const how = await toClipboard(text);
     this.copiedAt = Date.now();
-    this.ui.note(ok ? `${fg(theme.green)}${bold(`✓ ${lines > 1 ? tr`${lines} Zeilen kopiert` : tr`Kopiert`}`)}` : tr`Zwischenablage nicht verfügbar`, NOTE_MS);
+    if (how === "failed") return this.ui.note(tr`Zwischenablage nicht verfügbar`, NOTE_MS);
+    const done = `${fg(theme.green)}${bold(`✓ ${lines > 1 ? tr`${lines} Zeilen kopiert` : tr`Kopiert`}`)}`;
+    // there is more to read, so this one stays longer
+    if (how === "asked") return this.ui.note(`${done}${fg(theme.faint)} ${askedTerminal()}`, 2 * NOTE_MS);
+    this.ui.note(done, NOTE_MS);
   }
 
   private selectedText(): string {

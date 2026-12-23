@@ -2,7 +2,7 @@
 
 For developers. It explains what happens between typing a message and the answer, which file does what, and what to watch out for when changing something. How to *use* KODO is in the [README](README.md) and [INSTALL.md](INSTALL.md).
 
-KODO is TypeScript that runs directly in Node, without a build step during development. It has three dependencies: the two official SDKs (`@anthropic-ai/sdk`, `openai`) and `zod` for checking tool input.
+KODO is TypeScript that runs directly in Node (from 22.18), without a build step during development. The package holds compiled JavaScript and runs from Node 20.3; `bin/kodo.js` chooses, and tells older versions of Node what is missing. It has three dependencies: the two official SDKs (`@anthropic-ai/sdk`, `openai`) and `zod` for checking tool input.
 
 ## The big picture
 
@@ -72,16 +72,17 @@ Everything is aborted through one `AbortSignal` per message (Esc or Ctrl+C).
 Please keep these in mind for every change. Most of them are covered by tests.
 
 1. **Two places talk to a server.** `agent/requests.ts` is the only one that talks to a model during a session. It checks the policy and logs the data flow. The setup assistant is the one exception: it tests the server that was entered, with a fixed text and none of the user's data. `YouTrack.get()` in `youtrack.ts` is the only one that talks to YouTrack: always a GET, only to the configured address, checked against the policy and logged. The model names a ticket, never an address.
-2. **No redirects and no fallback.** HTTP goes through `directFetch`/`guardedFetch` in `policy.ts`. If a model is unreachable, KODO stops; it never switches to another one.
-3. **Enter alone approves nothing.** An empty answer is asked again.
-4. **`deny` rules and secret files hold even with `--yolo`, and `*` in an `allow` rule does not stand for just anything.** What it covers must stay inside the project, name no secret file and, for the programs in `command-families.ts`, use only options listed there as harmless. Never add an option that loads code or a config file, starts a program, or writes to a path. Arguments can be as dangerous as commands: `git diff /dev/null ~/.ssh/id_rsa` prints a key.
-5. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
-6. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions, formatters or a YouTrack.
-7. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
-8. **Nothing from outside controls the terminal.** Texts, names and commands from files or the model go through `clean()` or `cleanLine()`, which make control characters visible. As a safety net, `out()`, the `Transcript` and `Terminal.draw()` let only KODO's own color codes through (`onlyColors()` in `safety.ts`). `outRaw()` is for the Markdown renderer only.
-9. **A folder's own Git settings start no programs.** Filters and hooks in a `.git` that came with a ZIP file would run as soon as Git reads a file. Always call Git through `git()` in `git.ts`, which switches them off. `/commit` names hooks before it asks.
-10. **Tickets are read when the user names them, otherwise after a question.** Only what the user has typed counts (`Agent.turns`), not what a file or another ticket mentions. Projects the admin has not listed are refused before anything is sent, and their titles are left out of links and searches.
-11. **Nothing is stored by default:** no conversations, no input history, no telemetry.
+2. **The admin policy cannot get lost.** `policyExists()` takes only "there is nothing" for no policy. If it is there but unreadable, broken or not protected, KODO does not start.
+3. **No redirects and no fallback.** HTTP goes through `directFetch`/`guardedFetch` in `policy.ts`. If a model is unreachable, KODO stops; it never switches to another one.
+4. **Enter alone approves nothing.** An empty answer is asked again, and keys pressed before anyone can have seen the question do not count (`stillTyping()` in `tui/keys.ts`).
+5. **`deny` rules and secret files hold even with `--yolo`, and `*` in an `allow` rule does not stand for just anything.** What it covers must stay inside the project, name no secret file and, for the programs in `command-families.ts`, use only options listed there as harmless. Never add an option that loads code or a config file, starts a program, or writes to a path. Arguments can be as dangerous as commands: `git diff /dev/null ~/.ssh/id_rsa` prints a key.
+6. **Paths go through `resolveInside()`**, which also follows links, so nothing outside the project is touched.
+7. **A project cannot give itself rights.** `kodo.json` may suggest checks and a model, but not providers, permissions, formatters or a YouTrack.
+8. **Sub-agents only read.** Their tools are `SUB_TOOLS`; never add one that changes something.
+9. **Nothing from outside controls the terminal.** Texts, names and commands from files or the model go through `clean()` or `cleanLine()`, which make control characters visible. As a safety net, `out()`, the `Transcript` and `Terminal.draw()` let only KODO's own color codes through (`onlyColors()` in `safety.ts`). `outRaw()` is for the Markdown renderer only.
+10. **A folder's own Git settings start no programs.** Filters and hooks in a `.git` that came with a ZIP file would run as soon as Git reads a file. Always call Git through `git()` in `git.ts`, which switches them off. `/commit` names hooks before it asks.
+11. **Tickets are read when the user names them, otherwise after a question.** Only what the user has typed counts (`Agent.turns`), not what a file or another ticket mentions. Projects the admin has not listed are refused before anything is sent, and their titles are left out of links and searches.
+12. **Nothing is stored by default:** no conversations, no input history, no telemetry.
 
 ## When things go wrong
 
@@ -110,9 +111,12 @@ Please keep these in mind for every change. Most of them are covered by tests.
 npm test                # everything
 npx tsc --noEmit        # types
 node --test test/keys.test.ts
+test/linux.sh           # everything on Linux with Node 20, 22 and 24, in Docker
 ```
 
-None of them contacts a real model. `test/helpers.ts` has a provider that plays back a script, and a temporary project folder.
+`linux.sh` also installs the finished package the way a colleague does and tries to get around a real policy in `/etc/kodo`.
+
+None of them contacts a real model. Tests must not depend on the speed of the computer: turn the clock with `t.mock.timers`, or wait with `until()`. `test/helpers.ts` has a provider that plays back a script, and a temporary project folder.
 
 | File | What it covers |
 |---|---|
@@ -131,4 +135,4 @@ None of them contacts a real model. `test/helpers.ts` has a provider that plays 
 
 - `setup.ts` (`runSetup`), `index.ts` (`main`) and `providers/openai.ts` (`complete`) are still long functions. They run from top to bottom and are commented, but would be the next ones to split.
 - There is no automatic code formatter for KODO's own code.
-- Only macOS is tested.
+- Tested on macOS and Linux. Windows only works through WSL, and nobody has tried that yet.

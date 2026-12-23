@@ -1,11 +1,12 @@
 /** "Always" with rules, live output, reading at the same time, /doctor and the version. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
 import { execFileSync } from "node:child_process";
-import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen } from "./helpers.ts";
+import { agent, call, lastResult, never, project, provider, read, resetScreen, say, screen, until } from "./helpers.ts";
 import { Agent } from "../src/agent.ts";
 import { App } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
@@ -114,9 +115,10 @@ test("live output of a real command arrives before it ends", async () => {
   const root = await project();
   const seen: string[] = [];
   const before = getSink();
-  setSink({ write() {}, live: (r) => void seen.push(r.lines.join("|")) });
+  // the command only goes on when the test has seen its first line
+  setSink({ write() {}, live: (r) => (seen.push(r.lines.join("|")), void fs.writeFile(`${root}/weiter`, "")) });
   try {
-    await agent(root, [call("bash", { command: "echo eins; sleep 0.2; echo zwei" }), say()]).run("x", never());
+    await agent(root, [call("bash", { command: "echo eins; until [ -e weiter ]; do sleep 0.02; done; echo zwei", timeout_ms: 20_000 }), say()]).run("x", never());
   } finally {
     setSink(before);
   }
@@ -127,12 +129,14 @@ test("reads run at the same time, stay in order, and never overtake a change", a
   const root = await project({ "a.txt": "alt", "b.txt": "b", ".env": "K=geheim" });
   const tool = ALL_TOOLS.find((t) => t.name === "read_file")!;
   const original = tool.run;
-  let running = 0;
-  let most = 0;
+  let begun = 0;
+  let ended = 0;
   tool.run = async (i, ctx) => {
-    most = Math.max(most, ++running);
-    await new Promise((r) => setTimeout(r, i.path === "a.txt" ? 40 : 5));
-    running--;
+    if (++begun <= 3) {
+      await until(() => begun >= 3); // the first three only go on once all of them are running …
+      if (i.path === "a.txt") await until(() => ended === 2); // … and the first one ends last
+    }
+    ended++;
     return original(i, ctx);
   };
   const all = (...calls: any[]) => ({ content: calls.flatMap((c) => c.content), stopReason: "tool_use" });
@@ -141,7 +145,6 @@ test("reads run at the same time, stay in order, and never overtake a change", a
     const asked: string[] = [];
     const a = agent(root, [all(r("a.txt"), r("b.txt"), r("fehlt"), call("write_file", { path: "a.txt", content: "neu" }), r("a.txt"), r(".env"), r("b.txt"), r("../x"), call("read_file", {})), say()], { ask: async (_q, i) => (asked.push(i.label), "n") });
     await a.run("x", never());
-    assert.equal(most, 3);
     const got = (a.messages.at(-2) as any).content.map((x: any) => x.content as string);
     const expected = [/alt/, /\tb/, /ENOENT/, /Geschrieben/, /neu/, /abgelehnt/, /\tb/, /außerhalb/, /INVALID_INPUT/];
     expected.forEach((re, i) => assert.match(got[i], re));
@@ -207,6 +210,32 @@ test("/doctor: names the problem and what to do", async () => {
   resetScreen();
   assert.equal(await runDoctor(null, {}, await project(), never(), "Key fehlt"), false);
   assert.match(screen, /✗ Key fehlt[\s\S]*kodo setup[\s\S]*⚠ Kein Git-Projekt/);
+});
+
+test("/doctor: a folder Git refuses, and what copying needs on Linux", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const { DISPLAY, SSH_CONNECTION } = process.env;
+  const root = await project({ "a.txt": "1" }, true);
+  const says = async () => (resetScreen(), await runDoctor(agent(root, [say("OK")]), {}, root, never()), screen);
+  try {
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1"; // Git's own switch for its tests
+    Object.defineProperty(process, "platform", { value: "linux" });
+    delete process.env.SSH_CONNECTION;
+    process.env.DISPLAY = ":0";
+    const { PATH } = process.env;
+    process.env.PATH = PATH!.split(":").filter((d) => !existsSync(`${d}/xclip`)).join(":");
+    let text = await says();
+    process.env.PATH = PATH;
+    assert.match(text, /⚠ Git weigert sich, weil der Ordner einem anderen Benutzer gehört: .*\n +→ Wenn du ihm vertraust: git config --global --add safe\.directory "\//);
+    assert.match(text, /⚠ Kopieren geht nur, wenn dein Terminal es übernimmt: xclip fehlt\n +→ Installieren, z\. B\. mit: sudo apt install xclip/);
+    process.env.SSH_CONNECTION = "x";
+    text = await says();
+    assert.match(text, /✓ Zwischenablage über das Terminal\n +→ Dein Terminal muss das erlauben/);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    for (const [k, v] of Object.entries({ DISPLAY, SSH_CONNECTION })) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });
 
 test("version: --version, comparison, and a note only the admin can trigger", async () => {

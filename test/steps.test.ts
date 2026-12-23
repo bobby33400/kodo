@@ -353,7 +353,7 @@ test("the sidebar comes with a job, stays until /clear, and Ctrl+B switches it",
   s.tui.note("kurz", 1); // goes away by itself, but never takes a newer one with it
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(s.tui.hint, "");
-  s.tui.note("alt", 1), s.tui.note("neu", 1000);
+  s.tui.note("alt", 1), s.tui.note("neu", 60_000);
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(s.tui.hint, "neu");
 });

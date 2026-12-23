@@ -97,7 +97,7 @@ export class PolicyError extends Error {
  * add restrictions (e.g. for testing) but never weaken an admin's policy.
  */
 export function loadPolicy(): Policy | null {
-  if (fs.existsSync(SYSTEM_POLICY_PATH)) {
+  if (policyExists(SYSTEM_POLICY_PATH)) {
     assertProtected(SYSTEM_POLICY_PATH);
     return parsePolicy(SYSTEM_POLICY_PATH, true);
   }
@@ -106,9 +106,31 @@ export function loadPolicy(): Policy | null {
   return null;
 }
 
+const unreadable = (file: string, e: unknown) => new PolicyError(tr`Admin-Richtlinie ${file} kann nicht gelesen werden: ${(e as Error).message}. kodo startet nicht.`);
+
+/**
+ * Only "there is nothing" counts as no policy. A folder this user may not open
+ * or a link that leads nowhere is an error: a wrong file permission must not
+ * switch the policy off without anyone noticing. Exported for tests.
+ */
+export function policyExists(file: string): boolean {
+  for (const p of [nodePath.dirname(file), file]) {
+    let link = false;
+    try {
+      link = fs.lstatSync(p).isSymbolicLink();
+      fs.statSync(p);
+    } catch (e) {
+      if (!link && (e as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw unreadable(file, e);
+    }
+  }
+  return true;
+}
+
 /** exported for tests */
 export function assertProtected(file: string) {
-  for (const p of [file, nodePath.dirname(file)]) {
+  // the file can be a link; then the folder it is really in counts as well
+  for (const p of new Set([file, nodePath.dirname(file), nodePath.dirname(fs.realpathSync(file))])) {
     const st = fs.statSync(p);
     if (st.uid !== 0 || (st.mode & 0o022) !== 0) {
       throw new PolicyError(
@@ -124,7 +146,7 @@ function parsePolicy(file: string, system: boolean): Policy {
   try {
     raw = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, ""));
   } catch (e) {
-    throw new PolicyError(tr`Admin-Richtlinie ${file} kann nicht gelesen werden: ${(e as Error).message}. kodo startet nicht.`);
+    throw unreadable(file, e);
   }
   const fail = (msg: string): never => {
     throw new PolicyError(tr`Admin-Richtlinie ${file}: ${msg}. kodo startet nicht.`);

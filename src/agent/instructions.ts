@@ -7,6 +7,7 @@ import { tr } from "../i18n.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import nodePath from "node:path";
+import { SHELL } from "../exec.ts";
 import { loadPrefs } from "../prefs.ts";
 import type { ToolSpec } from "../providers/types.ts";
 import { loadSkills, skillList, type Skill } from "../skills.ts";
@@ -101,7 +102,7 @@ The session runs in one of two modes, announced by system messages: in "plan" mo
 <env>
 Working directory: ${this.root()}
 Git repository: ${isGit ? "yes" : "no"}
-Platform: ${os.platform()} ${os.release()}
+Platform: ${os.platform()} ${os.release()}${SHELL.endsWith("/bash") ? "" : "\nShell: sh, because bash is not installed"}
 Date: ${new Date().toISOString().slice(0, 10)}
 </env>${this.rules}${skillList(this.skills)}`;
   }
