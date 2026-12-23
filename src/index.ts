@@ -24,6 +24,7 @@ import { Tui } from "./tui.ts";
 import { InlineMenu } from "./menu.ts";
 import { expandMentions } from "./files.ts";
 import { banner, c, modeLabel, out, setSink, terminalSink } from "./ui.ts";
+import { youtrackAccess } from "./youtrack.ts";
 import { loadPrefs } from "./prefs.ts";
 import { setTheme } from "./theme.ts";
 import { runDoctor } from "./doctor.ts";
@@ -147,15 +148,18 @@ async function main() {
   if ((values.session || values.continue) && !storage.sessions) throw new Error(storageOffHint());
   if (values.session) session = await loadSession(values.session);
   else if (values.continue) session = (await listSessions(root))[0] ?? session;
+  const youtrack = youtrackAccess(config);
+  if ("problem" in youtrack && youtrack.problem) warnings.push(youtrack.problem);
   const common = {
     rules: {
       allow: config.permissions?.allow ?? [],
       deny: [...new Set([...(config.permissions?.deny ?? DEFAULT_DENY), ...(policy?.denyCommands ?? [])])],
     },
     checks: config.checks,
-    hiddenEnv: [...keyVariables(config), ...(policy?.providers.flatMap((p) => p.apiKeyEnv ?? []) ?? [])],
+    hiddenEnv: [...keyVariables(config), ...(policy?.providers.flatMap((p) => p.apiKeyEnv ?? []) ?? []), ...(policy?.youtrack?.tokenEnv ? [policy.youtrack.tokenEnv] : [])],
     passEnv: config.passEnv,
     formatters: config.formatters,
+    youtrack: "access" in youtrack ? youtrack.access : undefined,
     modelAllowed: (provider: string | undefined, model: string) => !isRestricted(config) || modelChoices(config).some((m) => m.value === `${provider}/${model}`),
   };
   const showWarnings = () => warnings.forEach((w) => out(c.yellow(`⚠ ${w}\n`)));
@@ -172,7 +176,7 @@ async function main() {
     if (!session.title) session.title = titleOf(prompt);
     showWarnings();
     const { text, images } = await expandMentions(root, prompt);
-    await agent.run(text, ac.signal, { images });
+    await agent.run(text, ac.signal, { typed: prompt, images });
     await saveSession(session);
     const saved = storage.sessions ? tr` · Sitzung ${session.id}` : "";
     out(c.gray(`\n${[agent.costString(), agent.contextString()].filter(Boolean).join(" · ")}${saved}\n`));

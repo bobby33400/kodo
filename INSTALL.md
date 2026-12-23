@@ -53,6 +53,8 @@ kodo doctor
 
 Bei Problemen steht darunter, was zu tun ist. Die Ausgabe enthält keinen Key, du kannst sie also an den Admin schicken.
 
+**YouTrack anbinden (freiwillig):** In KODO `/youtrack` eingeben, dann Adresse und Token. Den Token legst du in YouTrack an: auf dein Bild klicken → *Profile* → *Account Security* → *New token*, Service „YouTrack“. KODO kann damit nur lesen. Danach genügt zum Beispiel „Lies ABC-123 und setze es um“.
+
 ### 3. Loslegen
 
 ```bash
@@ -138,7 +140,8 @@ Inhalt, mit euren Werten:
   "allowSessionStorage": false,
   "allowHistory": false,
   "denyCommands": ["git push *"],
-  "latestVersion": "0.10.0",
+  "youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC", "DEF"] },
+  "latestVersion": "0.11.0",
   "updateInfo": "Neues Paket im Teamordner."
 }
 ```
@@ -147,6 +150,7 @@ Inhalt, mit euren Werten:
 - **`limit.context`**: Größe des Kontextfensters in Tokens. Ohne Angabe fasst KODO lange Unterhaltungen erst zusammen, wenn der Server „voll“ meldet.
 - **`allowSessionStorage`, `allowHistory`**: Dürfen Nutzer Unterhaltungen und Eingaben auf ihrem Rechner speichern?
 - **`denyCommands`**: Befehle, die KODO nie ausführt, auch nicht mit `/yolo`.
+- **`youtrack`** (freiwillig): Aus diesem YouTrack darf KODO Tickets lesen, mit `projects` nur aus diesen Projekten. Fehlt der Eintrag, ist YouTrack gesperrt. Bedenkt dabei: Was KODO liest, geht an euren KI-Server, auch Namen und Kommentare.
 
 - **`latestVersion`, `updateInfo`** (freiwillig): Wer eine ältere Version hat, sieht beim Start einen Hinweis mit diesem Text. KODO fragt dafür keinen Server.
 
@@ -183,7 +187,8 @@ Mit einem Test-Projekt in Git und dem echten Server:
 - [ ] „Führe git status aus“: Rückfrage erscheint, Ausgabe stimmt
 - [ ] Ein Auftrag mit mehreren Schritten: Rechts erscheinen AUFGABEN nach Phasen. Steht dort FORTSCHRITT, führt euer Modell keine eigene Liste; KODO zählt dann selbst mit
 - [ ] Ein nicht freigegebenes Modell (`/model anderes-modell`) wird abgelehnt
-- [ ] `/datenfluss` zeigt nur euren Server
+- [ ] `/datenfluss` zeigt nur euren Server, mit YouTrack auch diesen
+- [ ] Mit YouTrack: `/youtrack` zeigt deine offenen Tickets, und ein Ticket mit Kommentaren wird richtig zusammengefasst
 - [ ] Bei Bedarf: ein Bild anhängen, `/agents on` ausprobieren (bis zu vier Anfragen gleichzeitig)
 
 Danach mit zwei, drei Kollegen beginnen und erst dann breiter verteilen.
@@ -198,6 +203,9 @@ Als Erstes immer `kodo doctor` ausführen.
 | `kodo: command not found` | Neues Terminal öffnen. Hilft das nicht: Der Ordner `bin` unter dem Pfad, den `npm prefix -g` zeigt, fehlt im `PATH`. |
 | Noch kein Modell eingerichtet | `kodo setup` ausführen |
 | Der Server hat den Key abgelehnt | Key neu kopieren oder beim Admin einen neuen holen, dann `kodo setup` |
+| YouTrack lehnt den Token ab | In YouTrack einen neuen Token anlegen, dann `/youtrack setup` |
+| Unter … antwortet kein YouTrack | Adresse aus dem Browser kopieren, am einfachsten den Link zu einem Ticket, dann `/youtrack setup` |
+| `/youtrack` zeigt keine Tickets | Es sucht mit `for: me #Unresolved`. Heißt das Feld für den Bearbeiter bei euch anders, selbst suchen: `/youtrack project: ABC #Unresolved` |
 | Modell nicht verfügbar | Der Server ist nicht erreichbar oder kennt das Modell nicht. VPN prüfen. KODO wechselt absichtlich nicht auf ein anderes Modell. |
 | Fehler mit Zertifikat (`self-signed certificate` …) | Die Firma nutzt ein eigenes Zertifikat. Vor dem Start: `export NODE_EXTRA_CA_CERTS=/pfad/zum/zertifikat.pem` |
 | Admin-Richtlinie ist nicht vor Änderungen geschützt | Besitzer und Rechte der Datei wie oben setzen (Admin) |

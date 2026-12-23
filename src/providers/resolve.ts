@@ -201,6 +201,9 @@ export function policyWarnings(cfg: KodoConfig): string[] {
       warnings.push(tr`Adresse für "${id}" aus ~/.kodo/config.json wird ignoriert – es gilt ${pp.baseURL} aus der Admin-Richtlinie.`);
     }
   }
+  if (policy.youtrack && cfg.youtrack?.url && cfg.youtrack.url.replace(/\/+$/, "") !== policy.youtrack.url) {
+    warnings.push(tr`YouTrack-Adresse aus ~/.kodo/config.json wird ignoriert – es gilt ${policy.youtrack.url} aus der Admin-Richtlinie.`);
+  }
   if (cfg.model && !modelChoices(cfg).some((m) => m.value === cfg.model || m.value.endsWith("/" + cfg.model))) {
     warnings.push(tr`Modell "${cfg.model}" aus der Konfiguration ist nicht freigegeben – es gilt der Standard der Admin-Richtlinie.`);
   }

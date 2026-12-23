@@ -6,6 +6,7 @@
  */
 import { language, tr } from "./i18n.ts";
 import { cleanLine } from "./safety.ts";
+import { ticketName } from "./ticket-id.ts";
 import type { MessageParam } from "./session.ts";
 
 export interface FlowItem {
@@ -17,15 +18,16 @@ export interface FlowItem {
 
 export interface FlowRecord {
   time: Date;
-  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage" | "Agent" | "Test";
+  purpose: "Antwort" | "Zusammenfassung" | "Commit-Nachricht" | "Zwischenfrage" | "Agent" | "Test" | "YouTrack";
   /** name of the sub-agent */
   who?: string;
   /** false: the request failed; its content counts as not delivered and is listed again next time */
   delivered: boolean;
-  /** provider name, e.g. "Firmen-KI" */
+  /** provider name, e.g. "Firmen-KI", or "YouTrack" */
   target: string;
   /** base URL the request goes to */
   endpoint: string;
+  /** "" for YouTrack */
   model: string;
   /** content this destination has not received before */
   items: FlowItem[];
@@ -37,7 +39,7 @@ const baseName = (p: string) => p.split("/").at(-1)!;
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
 export function purposeText({ purpose: p, who }: Pick<FlowRecord, "purpose" | "who">): string {
-  return p === "Agent" ? `Agent ${who}` : p === "Test" ? "Test" : p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
+  return p === "Agent" ? `Agent ${who}` : p === "Test" ? "Test" : p === "YouTrack" ? tr`Abfrage` : p === "Antwort" ? tr`Antwort` : p === "Zusammenfassung" ? tr`Zusammenfassung` : p === "Zwischenfrage" ? tr`Zwischenfrage` : tr`Commit-Nachricht`;
 }
 
 export function fmtBytes(n: number): string {
@@ -121,6 +123,12 @@ export function describeFlow(args: {
   return { record, parts };
 }
 
+/** Entry for a request that asks YouTrack for something. */
+export function ticketRequest(endpoint: string, what: string, bytes: number, short = what): FlowRecord {
+  const item = { label: cleanLine(what), short: cleanLine(short), bytes };
+  return { time: new Date(), purpose: "YouTrack", delivered: false, target: "YouTrack", endpoint, model: "", items: [item], totalBytes: bytes };
+}
+
 /** Split a user text block into message, attached files, shell output, notes. */
 function textItems(text: string): FlowItem[] {
   const items: FlowItem[] = [];
@@ -190,6 +198,10 @@ function toolResultLabel(call: { name: string; input: Record<string, unknown> } 
       return tr`Rückmeldung zu ${s(i.path)}`;
     case "tasks":
       return tr`Bestätigung der Aufgabenliste`;
+    case "youtrack_read":
+      return tr`YouTrack-Ticket ${s(ticketName(String(i.id ?? "")))}`;
+    case "youtrack_search":
+      return tr`YouTrack-Suche: ${s(i.query)}`;
     default:
       return tr`Ergebnis ${call.name}`;
   }

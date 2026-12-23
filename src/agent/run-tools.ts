@@ -1,10 +1,12 @@
 /** Carries out the tool calls of the main agent: check the input, ask the user, do it, show the result. */
 import { tr } from "../i18n.ts";
 import type { Agent } from "../agent.ts";
+import type { FlowRecord } from "../dataflow.ts";
 import { diffLines, renderDiff } from "../diff.ts";
 import { execText, runCommand, type ExecResult } from "../exec.ts";
 import { Checkpoint } from "../git.ts";
 import { childEnv, clean, isSensitiveFile, resolveInside } from "../safety.ts";
+import { namesTicket, parseId } from "../ticket-id.ts";
 import { ALL_TOOLS, applyChange, planChange, type PlannedChange, type ToolDef } from "../tools.ts";
 import { activity, c, liveOutput, out, section, toolLabel, toolLine, toolResultLine } from "../ui.ts";
 import { ALL_FILES } from "./approvals.ts";
@@ -21,6 +23,9 @@ const PREVIEW_LINES = 200;
 /** tools that only read, so several can run at the same time */
 const READERS = ["read_file", "grep", "glob", "list_dir"];
 const MAX_PARALLEL_READS = 10;
+const TICKET_READERS = ["youtrack_read", "youtrack_search"];
+/** "always" for tickets is remembered under this key */
+const ALL_TICKETS = "read:YouTrack";
 const COMMAND_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 /** length of a command or file name in the status bar */
@@ -97,7 +102,7 @@ export class ToolRunner {
     }
     const input = parsed.data;
     if (tool.name === "read_file") this.agent.progress.exploring(input.path);
-    else if (READERS.includes(tool.name) || tool.name === "agent") this.agent.progress.exploring();
+    else if (READERS.includes(tool.name) || TICKET_READERS.includes(tool.name) || tool.name === "agent") this.agent.progress.exploring();
     try {
       // these show themselves in their own way
       if (tool.name === "agent") return await this.subAgents.run(use, input, signal);
@@ -105,8 +110,8 @@ export class ToolRunner {
       if (tool.name === "ask_user") return toolResult(use, await askQuestion(this.agent, input.question, input.options ?? [], signal));
       if (tool.name === "present_plan") return toolResult(use, await presentPlan(this.agent, input.plan, input.steps ?? [], signal));
 
-      toolLine(tool.name, tool.describe(input));
-      const result = await this.perform(tool, input, signal, this.started.get(use));
+      const line = toolLine(tool.name, tool.describe(input));
+      const result = TICKET_READERS.includes(tool.name) ? await this.readTickets(tool, input, line.flow, signal) : await this.perform(tool, input, signal, this.started.get(use));
       toolResultLine(result, false, tool.name);
       return toolResult(use, result);
     } catch (e) {
@@ -163,6 +168,29 @@ export class ToolRunner {
       signal,
     });
     if (verdict !== true) throw new Refused(verdict);
+  }
+
+  /**
+   * Tickets can hold personal or confidential things, and what is read goes to
+   * the model. Those the user has named are read right away, others (also the
+   * hits of a search) only after a question.
+   */
+  private async readTickets(tool: ToolDef, input: { id?: string; query?: string }, show: (r: FlowRecord) => void, signal: AbortSignal): Promise<string> {
+    const { root, provider, approvals, turns } = this.agent;
+    const youtrack = this.agent.youtrack(show);
+    const id = youtrack && input.id ? parseId(input.id, youtrack.access.url).id : null;
+    const named = !!id && turns.some((t) => namesTicket(t.text, id));
+    if (youtrack && !named && !approvals.allows(ALL_TICKETS)) {
+      const verdict = await approvals.request({
+        label: id ? tr`YouTrack: ${id} lesen?` : tr`YouTrack durchsuchen?`,
+        remember: { key: ALL_TICKETS, text: tr`alle Tickets` },
+        preview: () => out(c.gray(tr`    Der Inhalt geht an ${provider.label}.\n`)),
+        signal,
+      });
+      if (verdict !== true) throw new Refused(verdict);
+    }
+    activity(`${toolLabel(tool.name)} ${tool.describe(input).slice(0, STATUS_CHARS)}`);
+    return tool.run(input, { root, signal, youtrack });
   }
 
   // ---------------------------------------------------------------- commands

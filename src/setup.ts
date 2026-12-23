@@ -43,6 +43,11 @@ export function cleanURL(text: string): string {
   return (url.origin + url.pathname).replace(/\/+$/, "").replace(/\/(chat\/completions|models)$/, "").replace(/\/+$/, "");
 }
 
+/** Entered as "env:NAME", a key stays in that variable: only its name is stored. */
+export const storedSecret = (text: string) => (/^env:\w+$/.test(text) ? `{${text}}` : text);
+/** The key itself; "" if the variable is not set. */
+export const actualSecret = (text: string) => (/^env:\w+$/.test(text) ? (process.env[text.slice(4)]?.trim() ?? "") : text);
+
 export const isLocalURL = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
 
 export interface FoundModel {
@@ -104,8 +109,6 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
   const choose = (label: string, options: [string, string][]) => ask({ label, options: options.map(([key, text]) => ({ key, text })), other: tr`oder Nummer tippen` });
   const cancelled = () => (out(c.gray(tr`Einrichtung abgebrochen, nichts gespeichert.\n`)), false);
   const askKey = (label: string) => ask({ label, secret: true, other: tr`einfügen (wird verdeckt) oder env:NAME für eine Umgebungsvariable` });
-  const stored = (key: string) => (/^env:\w+$/.test(key) ? `{${key}}` : key);
-  const actual = (key: string) => (/^env:\w+$/.test(key) ? (process.env[key.slice(4)] ?? "") : key);
 
   out(`\n${c.bold(tr`Einrichtung`)}\n`);
   const policy = activePolicy();
@@ -118,9 +121,9 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
     out(c.gray(tr`Dein Admin hat ${p.name} (${p.baseURL}) freigegeben. Es fehlt nur dein API-Key.\n`));
     const key = await askKey(tr`API-Key für ${p.name}`);
     if (!key) return cancelled();
-    const found = await discover(p.baseURL, actual(key), p.type === "anthropic");
+    const found = await discover(p.baseURL, actualSecret(key), p.type === "anthropic");
     if ("error" in found && found.error === "key") return out(c.red(tr`✖ Der Server hat den Key abgelehnt. Nichts gespeichert.\n`)), false;
-    await saveProvider(p.id, { options: { apiKey: stored(key) } });
+    await saveProvider(p.id, { options: { apiKey: storedSecret(key) } });
     return activate(agent, root, config);
   }
 
@@ -159,13 +162,13 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
     if (kind !== "2") {
       key = await askKey(tr`API-Key für ${name}`);
       if (!key) return cancelled();
-      if (/^env:/.test(key) && !actual(key)) {
+      if (/^env:/.test(key) && !actualSecret(key)) {
         out(c.red(tr`✖ Die Variable ${key.slice(4)} ist nicht gesetzt.\n`));
         continue;
       }
     }
     out(c.gray(tr`Frage ${base} nach den Modellen …\n`));
-    const r = await discover(base, actual(key), anthropic);
+    const r = await discover(base, actualSecret(key), anthropic);
     if ("error" in r && r.error !== "none") {
       out(c.red(r.error === "key" ? tr`✖ Der Server hat den Key abgelehnt (${r.detail}).\n` : tr`✖ Keine Verbindung zu ${base} (${r.detail}).\n`));
       if (kind === "2") return out(c.gray(tr`Läuft Ollama? Starte es mit: ollama serve\n`)), false;
@@ -192,8 +195,8 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
   // Claude's SDK adds /v1 itself
   const baseURL = anthropic ? base.replace(/\/v1$/, "") : base;
   const provider: Provider = anthropic
-    ? new AnthropicProvider({ label: name, baseURL, apiKey: actual(key), fetch: guardedFetch(baseURL) })
-    : new OpenAIProvider({ label: name, baseURL, apiKey: actual(key) || "local", ignoreEnv: true, fetch: guardedFetch(baseURL) });
+    ? new AnthropicProvider({ label: name, baseURL, apiKey: actualSecret(key), fetch: guardedFetch(baseURL) })
+    : new OpenAIProvider({ label: name, baseURL, apiKey: actualSecret(key) || "local", ignoreEnv: true, fetch: guardedFetch(baseURL) });
   out(c.gray(tr`Teste ${model.id} mit einer kurzen Anfrage (ohne deine Daten) …\n`));
   const problem = await testModel(provider, model.id);
   if (problem) {
@@ -203,9 +206,9 @@ export async function runSetup(agent: Agent, root: string, config: KodoConfig): 
 
   if (anthropic || kind === "3") {
     // built in: kodo knows the address already
-    await saveProvider(slug(name), { name, type: anthropic ? "anthropic" : undefined, options: { baseURL, apiKey: stored(key) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
+    await saveProvider(slug(name), { name, type: anthropic ? "anthropic" : undefined, options: { baseURL, apiKey: storedSecret(key) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
   } else {
-    await saveProvider(slug(name), { name, options: { baseURL, ...(key ? { apiKey: stored(key) } : {}) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
+    await saveProvider(slug(name), { name, options: { baseURL, ...(key ? { apiKey: storedSecret(key) } : {}) }, models: { [model.id]: limits(model) } }, `${slug(name)}/${model.id}`);
   }
   return activate(agent, root, config);
 }

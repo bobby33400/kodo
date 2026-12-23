@@ -68,6 +68,11 @@ export class Approvals {
     this.remembered.add(key);
   }
 
+  /** Does this run without asking, because of "always" or /yolo? */
+  allows(key: string): boolean {
+    return this.opts.autoApprove || this.remembered.has(key);
+  }
+
   /** What runs without asking for the rest of the session, for the user to see. */
   get granted(): string[] {
     const named = [...this.remembered].map((key) => (key === ALL_FILES ? tr`Dateien` : key.slice(key.indexOf(":") + 1)));
@@ -93,7 +98,7 @@ export class Approvals {
   }
 
   async request(q: ApprovalRequest): Promise<Verdict> {
-    const free = !q.secret && (this.opts.autoApprove || (!!q.remember && this.remembered.has(q.remember.key)));
+    const free = !q.secret && (this.opts.autoApprove || (!!q.remember && this.allows(q.remember.key)));
     if (!free && !this.opts.ask) {
       return q.secret
         ? tr`Nicht erlaubt: Diese Datei enthält vermutlich Zugangsdaten und braucht eine ausdrückliche Freigabe des Benutzers.`

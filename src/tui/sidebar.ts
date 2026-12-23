@@ -143,6 +143,7 @@ function privacySection(agent: Agent, details: boolean): string[] {
     faint(tr`DATENSCHUTZ`),
     activePolicy() ? tr`${fg(theme.green)}●${FG0} Freigabeliste aktiv` : tr`${fg(theme.faint)}○ keine Freigabeliste${FG0}`,
     tr`${fg(theme.faint)}gespeichert: ${stored}${FG0}`,
+    ...(details && agent.canReadTickets ? [faint(tr`liest auch: YouTrack`)] : []),
     ...(details && agent.flows.length ? [faint(tr`gesendet: ${count(agent.flows.length, tr`Anfrage`, tr`Anfragen`)}`)] : []),
   ];
 }

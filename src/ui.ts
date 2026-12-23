@@ -157,6 +157,8 @@ const TOOL_LABELS: Record<string, string> = {
   tasks: "Tasks",
   present_plan: "Plan",
   ask_user: "Question",
+  youtrack_read: "YouTrack",
+  youtrack_search: "YouTrack",
 };
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
@@ -169,15 +171,28 @@ export function preparing(name: string): string {
   return tr`bereitet ${toolLabel(name)} vor`;
 }
 
-export function toolLine(name: string, summary: string) {
+/** Line for a tool call. With `flow`, a request the tool makes to another service is shown below it. */
+export function toolLine(name: string, summary: string): { flow(r: FlowRecord): void } {
   const text = clean(summary);
   if (sink.block) {
+    const b: ToolBlock = { type: "tool", label: toolLabel(name), text };
     section("tool");
-    return sink.block({ type: "tool", label: toolLabel(name), text });
+    sink.block(b);
+    return { flow: (r) => showFlow(b, r) };
   }
   const short = text.length > 120 ? text.slice(0, 117) + "…" : text;
   section("tool");
   out(`\n${c.cyan("▸")} ${c.bold(c.cyan(toolLabel(name)))}  ${c.gray(short.replace(/\n/g, " ⏎ "))}\n`);
+  return { flow: flowLine };
+}
+
+type ToolBlock = Extract<Block, { type: "tool" }>;
+
+/** All requests of one tool call share the line below it. */
+function showFlow(b: ToolBlock, r: FlowRecord) {
+  const view = flowView(r, `${r.target} · ${shortEndpoint(r.endpoint)}`);
+  b.flow = b.flow ? addFlow(b.flow, view) : view;
+  sink.update?.(b);
 }
 
 export function toolResultLine(result: string, isError: boolean, tool = "") {
@@ -223,16 +238,12 @@ export function agentLine(summary: string): { flow(r: FlowRecord): void; now(tex
     toolLine("agent", text);
     return { flow: flowLine, now() {}, done: (result, isError) => toolResultLine(`${text}\n${result}`, isError, isError ? "" : "agent") };
   }
-  const b: Extract<Block, { type: "tool" }> = { type: "tool", label: toolLabel("agent"), text };
+  const b: ToolBlock = { type: "tool", label: toolLabel("agent"), text };
   section("tool");
   sink.block(b);
   const changed = () => sink.update!(b);
   return {
-    flow(r) {
-      const view = flowView(r, `${r.target} · ${shortEndpoint(r.endpoint)}`);
-      b.flow = b.flow ? addFlow(b.flow, view) : view;
-      changed();
-    },
+    flow: (r) => showFlow(b, r),
     now(t) {
       b.now = clean(t);
       changed();
@@ -244,6 +255,9 @@ export function agentLine(summary: string): { flow(r: FlowRecord): void; now(tex
   };
 }
 
+/** What a request is for, unless that is clear: "Zusammenfassung · " */
+const reason = (r: FlowRecord) => (r.purpose === "Antwort" || r.purpose === "YouTrack" ? "" : `${purposeText(r)} · `);
+
 /**
  * One line per model request: where it goes and what is new in it.
  * "↗ Firmen-KI · ki.example.com/v1 · modell-a   neu: Datei src/app.ts (2,1 KB), Nachricht (96 B)   gesamt 14,2 KB"
@@ -251,15 +265,13 @@ export function agentLine(summary: string): { flow(r: FlowRecord): void; now(tex
 export function flowLine(r: FlowRecord) {
   if (sink.block) {
     section("plain");
-    const what = r.purpose === "Antwort" ? "" : `${purposeText(r)} · `;
-    return sink.block({ type: "flow", ...flowView(r, `${what}${r.target} · ${shortEndpoint(r.endpoint)}`) });
+    return sink.block({ type: "flow", ...flowView(r, `${reason(r)}${r.target} · ${shortEndpoint(r.endpoint)}`) });
   }
   const shown = r.items.slice(0, 3).map((i) => `${i.label} (${fmtBytes(i.bytes)})`);
   if (r.items.length > 3) shown.push(tr`+${r.items.length - 3} weitere`);
-  const what = r.purpose === "Antwort" ? "" : `${purposeText(r)} · `;
   section("plain");
   out(
-    `\n${c.faint("↗")} ${c.gray(`${what}${r.target} · ${shortEndpoint(r.endpoint)} · ${r.model}`)}` +
+    `\n${c.faint("↗")} ${c.gray(`${reason(r)}${[r.target, shortEndpoint(r.endpoint), r.model].filter(Boolean).join(" · ")}`)}` +
       `${c.faint(tr`   neu: `)}${c.gray(shown.join(", ") || "–")}${c.faint(tr`   gesamt ${fmtBytes(r.totalBytes)}`)}\n`,
   );
 }

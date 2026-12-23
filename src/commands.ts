@@ -22,6 +22,9 @@ import { clean, cleanLine } from "./safety.ts";
 import { HANG, lineCount } from "./text.ts";
 import { runDoctor } from "./doctor.ts";
 import { runSetup } from "./setup.ts";
+import { isTicket, ticketName } from "./ticket-id.ts";
+import { MAX_HITS, type TicketHit } from "./youtrack.ts";
+import { setupYouTrack } from "./youtrack-setup.ts";
 import { toClipboard } from "./external.ts";
 import { createSkill, originText, type Skill } from "./skills.ts";
 import { commit, commitPrograms, diffText, gitText, isGitRepo, pendingCommit, uncommitted } from "./git.ts";
@@ -387,6 +390,22 @@ export const COMMANDS: Command[] = [
     run: runAgents,
   },
   {
+    name: "youtrack",
+    aliases: ["tickets"],
+    get args() {
+      return tr`[ticket|suche]`;
+    },
+    get description() {
+      return tr`Tickets aus YouTrack auswählen, suchen, einrichten`;
+    },
+    direct: true,
+    complete: (ctx) => [
+      { value: "setup", hint: ctx.agent.opts.youtrack ? tr`Adresse oder Token ändern` : tr`Adresse und Token eintragen` },
+      ...(ctx.agent.opts.youtrack ? [{ value: ctx.agent.canReadTickets ? "off" : "on", hint: ctx.agent.canReadTickets ? tr`keine Tickets mehr lesen` : tr`Tickets wieder lesen` }] : []),
+    ],
+    run: runYouTrack,
+  },
+  {
     name: "init",
     get description() {
       return tr`AGENTS.md für dieses Projekt anlegen lassen`;
@@ -532,8 +551,9 @@ export const COMMANDS: Command[] = [
       out(`\n${c.bold(tr`Datenfluss dieser Sitzung`)} ${c.gray(tr`(nur im Arbeitsspeicher, wird nirgends gespeichert)`)}\n`);
       flows.forEach((f, n) => {
         const time = f.time.toTimeString().slice(0, 8);
-        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(purposeText(f))} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)} · ${f.model}${f.delivered ? "" : c.yellow(tr`  nicht zugestellt`)}\n`);
+        out(`\n${c.gray(`#${n + 1} ${time}`)}  ${c.bold(purposeText(f))} → ${f.target} ${c.gray(`(${shortEndpoint(f.endpoint)})`)}${f.model ? ` · ${f.model}` : ""}${f.delivered ? "" : c.yellow(tr`  nicht zugestellt`)}\n`);
         for (const i of f.items) out(`    ${c.gray("•")} ${i.label} ${c.gray(fmtBytes(i.bytes))}\n`);
+        if (f.purpose === "YouTrack") return; // no conversation goes along
         if (!f.items.length) out(c.gray(tr`    (nichts Neues – nur der bisherige Verlauf)\n`));
         out(c.gray(tr`    gesamt gesendet: ${fmtBytes(f.totalBytes)} (bei jeder Anfrage geht der ganze bisherige Verlauf mit)\n`));
       });
@@ -558,9 +578,12 @@ export const COMMANDS: Command[] = [
         for (const pp of p.providers) {
           out(tr`  ${c.cyan(pp.name)} ${c.gray(`(${pp.id}, ${pp.type})`)}\n    Endpunkt: ${pp.baseURL}\n    Modelle:  ${pp.models.join(", ")}\n`);
         }
+        const { youtrack: y } = p;
+        out(y ? `  ${c.cyan("YouTrack")} ${c.gray(tr`(nur lesen)`)}\n${tr`    Adresse:  ${y.url}`}\n${tr`    Projekte: ${y.projects?.join(", ") ?? tr`alle, die der Nutzer sehen darf`}`}\n` : c.gray(tr`  YouTrack ist nicht freigegeben.\n`));
         out(c.gray(tr`  Jede Anfrage wird vor dem Senden gegen diese Liste geprüft; andere Adressen blockiert kodo.\n`));
       }
       out(`\n${c.bold(tr`Aktuelles Ziel`)}  ${ctx.agent.provider.label} · ${ctx.agent.provider.endpoint} · ${ctx.agent.opts.model}\n`);
+      if (ctx.agent.canReadTickets) out(`${c.bold(tr`Liest auch`)}      YouTrack · ${ctx.agent.opts.youtrack!.url}\n`);
       out(
         tr`${c.bold(tr`Befehlsregeln`)}  ohne Rückfrage: ${clean([...new Set([...(ctx.agent.opts.rules?.allow ?? []), ...ctx.agent.approvals.rules])].join(", ") || tr`keine`)} · gesperrt: ${clean(ctx.agent.opts.rules?.deny.join(", ") || tr`keine`)}\n${c.bold(tr`Speicherung`)}    Sitzungen: ${storage.sessions ? c.yellow(tr`an`) : c.green(tr`aus`)} · Eingabeverlauf: ${storage.history ? c.yellow(tr`an`) : c.green(tr`aus`)} · Telemetrie: ${c.green(tr`keine`)}\n`,
       );
@@ -656,6 +679,38 @@ async function runRewind(ctx: CommandContext) {
   if (restored.length) out(c.green(tr`↶ Wiederhergestellt: ${names(restored)}\n`));
   if (conflicts.length) out(c.yellow(tr`⚠ Nicht angetastet, weil danach noch geändert: ${names(conflicts)}\n`));
   ctx.editInput(turn.text);
+}
+
+/** What /youtrack shows without a search. The words work in every language of YouTrack. */
+const MY_TICKETS = "for: me #Unresolved sort by: updated desc";
+
+/** /youtrack: set up, turn on and off, sum up one ticket, or choose from a list. */
+async function runYouTrack(ctx: CommandContext, arg: string) {
+  const { agent } = ctx;
+  if ((arg === "on" || arg === "off") && agent.opts.youtrack) {
+    savePrefs({ youtrack: arg === "on" });
+    agent.refreshInstructions();
+    return void out(c.gray(arg === "on" ? tr`kodo kann wieder Tickets lesen.\n` : tr`kodo liest keine Tickets mehr. Wieder einschalten mit /youtrack on\n`));
+  }
+  if (arg === "setup" || !agent.opts.youtrack) return void (await setupYouTrack(agent, ctx.root, ctx.config));
+  const youtrack = agent.youtrack();
+  if (!youtrack) return void out(c.gray(tr`YouTrack ist ausgeschaltet. Einschalten mit /youtrack on\n`));
+
+  if (isTicket(arg)) {
+    return ctx.runPrompt(tr`Lies ${ticketName(arg)} aus YouTrack mit allen Kommentaren. Sag kurz, worum es geht, was besprochen und entschieden wurde und was noch zu tun ist. Ändere noch nichts.`);
+  }
+  let found: TicketHit[] | undefined;
+  await ctx.busy(async (signal) => void (found = await youtrack.search(arg || MY_TICKETS, signal)));
+  if (!found) return; // stopped
+  const hits: TicketHit[] = found;
+  if (!hits.length) return void out(c.gray(arg ? tr`Keine Tickets gefunden.\n` : tr`Keine offenen Tickets, die dir zugewiesen sind. Suchen: /youtrack <text>\n`));
+  if (!agent.opts.ask) return;
+  // only shown here; nothing of it goes to the model
+  const width = Math.max(...hits.map((h) => h.id.length));
+  const options = hits.slice(0, MAX_HITS).map((h) => ({ key: h.id, text: `${h.id.padEnd(width)}  ${h.title}${h.fields.length ? `  · ${h.fields.join(" · ")}` : ""}` }));
+  const answer = await askUser(agent.opts.ask, { label: arg ? tr`Welches Ticket?` : tr`Deine offenen Tickets`, options, other: tr`tippen zum Filtern, Esc bricht ab`, filter: true, kind: "input" }).catch(() => "");
+  const chosen = hits.find((h) => h.id === answer.trim());
+  if (chosen) ctx.editInput(`${chosen.id} `);
 }
 
 /** /agents: list, create, turn on and off. */
@@ -834,7 +889,7 @@ export function topics(): { name: string; about: string; commands: string[] }[] 
     { name: tr`arbeiten`, about: tr`planen, umsetzen, Freigaben`, commands: ["plan", "build", "go", "yolo", "init"] },
     { name: tr`änderungen`, about: tr`ansehen, zurücknehmen, prüfen, committen`, commands: ["diff", "undo", "redo", "check", "format", "commit"] },
     { name: tr`modell`, about: tr`Anbieter, Modell, Denktiefe, Kosten`, commands: ["model", "provider", "effort", "cost", "setup", "doctor"] },
-    { name: tr`erweitern`, about: tr`Skills, Sub-Agenten, eigene Befehle`, commands: ["skills", "agents"] },
+    { name: tr`erweitern`, about: tr`YouTrack, Skills, Sub-Agenten, eigene Befehle`, commands: ["youtrack", "skills", "agents"] },
     { name: tr`datenschutz`, about: tr`was wohin geht und was erlaubt ist`, commands: ["dataflow", "policy"] },
     { name: tr`oberfläche`, about: tr`Farben, Sprache, Signal`, commands: ["theme", "language", "sidebar", "notify", "help", "help-all", "exit"] },
     { name: tr`tasten`, about: tr`Tastenkürzel und Eingabe`, commands: [] },

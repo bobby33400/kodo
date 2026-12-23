@@ -13,6 +13,8 @@ import { runCommand, execText } from "./exec.ts";
 import { lineCount } from "./text.ts";
 import { gitFiles, isGitRepo, uncommitted } from "./git.ts";
 import { skillFile, skillText, type Skill } from "./skills.ts";
+import { ticketName } from "./ticket-id.ts";
+import { hitList, type YouTrack } from "./youtrack.ts";
 
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 
@@ -25,6 +27,8 @@ export interface ToolContext {
   /** environment for shell commands (without keys and tokens) */
   env?: NodeJS.ProcessEnv;
   skills?: Skill[];
+  /** set while tickets may be read */
+  youtrack?: YouTrack | null;
 }
 
 export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -424,6 +428,52 @@ const skill = tool({
   },
 });
 
+// ---------------------------------------------------------------- YouTrack
+const tickets = ({ youtrack }: ToolContext): YouTrack => {
+  if (!youtrack) throw new Error(tr`YouTrack ist nicht eingerichtet. Der Benutzer kann das mit /youtrack tun.`);
+  return youtrack;
+};
+
+const youtrackRead = tool({
+  name: "youtrack_read",
+  mutating: false,
+  schema: z.object({ id: z.string().trim().min(1).max(500), comments_from: z.coerce.number().int().min(1).nullish() }),
+  spec: {
+    name: "youtrack_read",
+    description:
+      "Read a ticket (issue) from the user's YouTrack: title, fields, description, links and the comment thread. Also reads articles of the knowledge base. Read-only: tickets cannot be changed or answered.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID of a ticket (ABC-123) or an article (ABC-A-12), or a link to it" },
+        comments_from: { type: "integer", description: "Only for long threads: number of the first comment to show. Without it you get the latest ones" },
+      },
+      required: ["id"],
+    },
+  },
+  describe: (i) => ticketName(i.id) + (i.comments_from ? tr` · Kommentare ab ${i.comments_from}` : ""),
+  run: (i, ctx) => tickets(ctx).read(i.id, ctx.signal, i.comments_from ?? undefined),
+});
+
+const youtrackSearch = tool({
+  name: "youtrack_search",
+  mutating: false,
+  schema: z.object({ query: z.string().trim().min(1).max(1000) }),
+  spec: {
+    name: "youtrack_search",
+    description: "Find tickets in the user's YouTrack. Returns ID, title, state and assignee; read the ones that matter with youtrack_read.",
+    input_schema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: 'YouTrack search syntax or plain words, e.g. "project: ABC #Unresolved login", "for: me #Unresolved", "created: {This week}"' },
+      },
+      required: ["query"],
+    },
+  },
+  describe: (i) => tr`Suche: ${i.query}`,
+  run: async (i, ctx) => hitList(await tickets(ctx).search(i.query, ctx.signal), i.query),
+});
+
 // ---------------------------------------------------------------- talking to the user
 // These three are carried out by the agent itself (see Agent.execTool).
 const byAgent = async (): Promise<string> => {
@@ -569,4 +619,4 @@ const changes = tool({
 export const SUB_TOOLS: ToolDef<any>[] = [readFile, glob, grep, listDir, changes];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill, presentPlan, askUserTool, taskList, agentTool];
+export const ALL_TOOLS: ToolDef<any>[] = [readFile, writeFile, editFile, bash, glob, grep, listDir, skill, youtrackRead, youtrackSearch, presentPlan, askUserTool, taskList, agentTool];

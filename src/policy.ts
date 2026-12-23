@@ -24,6 +24,11 @@
  *   "allowSessionStorage": false,
  *   "allowHistory": false,
  *   "denyCommands": ["git push *"],
+ *   "youtrack": {                           // optional: without it, tickets cannot be read
+ *     "url": "https://youtrack.example.com",
+ *     "projects": ["ABC", "DEF"],           // optional: only these projects
+ *     "tokenEnv": "YOUTRACK_TOKEN"          // optional
+ *   },
  *   "latestVersion": "0.9.0",               // optional: older versions show a note …
  *   "updateInfo": "Paket im Teamordner"     // … with this text
  * }
@@ -59,6 +64,8 @@ export interface Policy {
   allowHistory: boolean;
   /** shell commands kodo never runs, whatever the user configures */
   denyCommands: string[];
+  /** the YouTrack that may be read; without it, none */
+  youtrack?: { url: string; projects?: string[]; tokenEnv?: string };
   /** version users should have; older ones show a note with `updateInfo` */
   latestVersion?: string;
   updateInfo?: string;
@@ -122,21 +129,22 @@ function parsePolicy(file: string, system: boolean): Policy {
   const fail = (msg: string): never => {
     throw new PolicyError(tr`Admin-Richtlinie ${file}: ${msg}. kodo startet nicht.`);
   };
+  /** An address that is encrypted or on this computer, normalized. */
+  const address = (value: unknown, who: string, key: string): string => {
+    if (typeof value !== "string") return fail(tr`${who}: "${key}" fehlt`);
+    if (!URL.canParse(value)) return fail(tr`${who}: "${key}" ist keine gültige Adresse`);
+    const { protocol, hostname } = new URL(value);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+    if (protocol !== "https:" && !(protocol === "http:" && local)) fail(tr`${who}: nur https-Adressen sind erlaubt`);
+    return normalizeBase(value);
+  };
   const providersRaw = raw.providers as Record<string, Record<string, unknown>> | undefined;
   if (!providersRaw || typeof providersRaw !== "object" || !Object.keys(providersRaw).length) fail(tr`"providers" fehlt oder ist leer`);
 
   const providers: PolicyProvider[] = Object.entries(providersRaw!).map(([id, p]) => {
     const type = (p.type ?? "openai-compatible") as ProviderType;
     if (type !== "openai-compatible" && type !== "anthropic") fail(tr`Anbieter "${id}": unbekannter type "${String(p.type)}"`);
-    if (typeof p.baseURL !== "string") fail(tr`Anbieter "${id}": "baseURL" fehlt`);
-    let url: URL;
-    try {
-      url = new URL(p.baseURL as string);
-    } catch {
-      return fail(tr`Anbieter "${id}": "baseURL" ist keine gültige Adresse`);
-    }
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) fail(tr`Anbieter "${id}": nur https-Adressen sind erlaubt`);
+    const baseURL = address(p.baseURL, tr`Anbieter "${id}"`, "baseURL");
     const modelsRaw = p.models;
     const models: string[] = Array.isArray(modelsRaw) ? modelsRaw.map(String) : Object.keys((modelsRaw as object) ?? {});
     if (!models.length) fail(tr`Anbieter "${id}": keine Modelle freigegeben ("models")`);
@@ -150,13 +158,22 @@ function parsePolicy(file: string, system: boolean): Policy {
       id,
       name: typeof p.name === "string" ? p.name : id,
       type,
-      baseURL: normalizeBase(p.baseURL as string),
+      baseURL,
       apiKeyEnv: typeof p.apiKeyEnv === "string" ? p.apiKeyEnv : undefined,
       models,
       contextLimits,
     };
   });
 
+  const youtrack = (): Policy["youtrack"] => {
+    if (raw.youtrack === undefined) return undefined;
+    const y = (raw.youtrack ?? {}) as Record<string, unknown>;
+    return {
+      url: address(y.url, "youtrack", "url"),
+      projects: y.projects === undefined ? undefined : stringList(y.projects) ?? fail(tr`youtrack: "projects" muss eine Liste von Projekt-Kürzeln sein, z. B. ["ABC"]`),
+      tokenEnv: typeof y.tokenEnv === "string" ? y.tokenEnv : undefined,
+    };
+  };
   /** optional text: "" when missing, null when it is something else */
   const text = (v: unknown) => (v === undefined ? "" : typeof v === "string" ? v : null);
   const defaultModel = typeof raw.defaultModel === "string" ? raw.defaultModel : undefined;
@@ -169,6 +186,7 @@ function parsePolicy(file: string, system: boolean): Policy {
     allowHistory: raw.allowHistory === true,
     latestVersion: text(raw.latestVersion) ?? fail(tr`"latestVersion" muss ein Text sein, z. B. "0.9.0"`),
     updateInfo: text(raw.updateInfo) ?? fail(tr`"updateInfo" muss ein Text sein`),
+    youtrack: youtrack(),
     denyCommands: raw.denyCommands === undefined ? [] : stringList(raw.denyCommands) ?? fail(tr`"denyCommands" muss eine Liste von Texten sein`),
   };
   if (defaultModel && !isModelAllowed(policy, defaultModel.split("/")[0]!, defaultModel.split("/").slice(1).join("/"))) {

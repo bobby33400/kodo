@@ -71,7 +71,7 @@ Die Markierung des Terminals selbst bekommst du mit gedrückter **Option-Taste**
 - **Streaming-Antworten** mit zusammengefasstem Denkprozess (grau, `✻`)
 - **Markdown-Darstellung:** Überschriften, **fett**, *kursiv*, `code`, Listen, Checkboxen, Zitate, Links, Code-Blöcke mit Rahmen und ausgerichtete Tabellen. Die gerade entstehende Zeile erscheint roh und wird formatiert, sobald sie fertig ist. Bei Ausgabe in eine Datei/Pipe oder mit `NO_COLOR` bleibt der Text unverändert.
 - **Kontext-Verwaltung:** Nach jeder Antwort steht die Auslastung da (z. B. `Kontext 62k / 1M (6 %)`). Ab 85 % fasst kodo den bisherigen Verlauf automatisch zusammen; meldet ein Server „Kontext voll“, wird ebenfalls zusammengefasst und ohne Abbruch weitergemacht. Von Hand: `/compact`.
-- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen) und `agent` (Sub-Agent)
+- **Tools:** `read_file`, `write_file`, `edit_file` (exaktes Suchen/Ersetzen), `bash`, `glob`, `grep`, `list_dir`, dazu `skill` (Skill laden), `tasks` (Aufgabenliste), `ask_user` (Rückfrage), `present_plan` (Plan vorlegen), `agent` (Sub-Agent) sowie `youtrack_read` und `youtrack_search` (Tickets lesen, suchen)
 - **Berechtigungen:** Vor jedem Schreib- oder Shell-Aufruf zeigt kodo **vollständig**, was passieren soll (Diff mit Zeilennummern bzw. ganzer Befehl), und fragt: `y` ja, `a` immer (bei Dateien: alle Änderungen dieser Sitzung; bei Befehlen siehe „Immer erlauben“), `n` nein, `v` alles zeigen (bei langen Änderungen) oder Feedback. **Enter allein erlaubt nichts.** Dauerhafte Regeln: siehe „Befehlsregeln“.
 - **Immer erlauben:** Bei üblichen Prüf- und Build-Befehlen (`npm test`, `npm run build`, `pytest`, `git diff` …) gilt „Immer“ für den Befehl mit allen Angaben, z. B. `npm test *`. `d` merkt sich das dauerhaft in `~/.kodo/config.json`. Bei allen anderen Befehlen gilt „Immer“ nur für genau diesen Befehl.
 - **Ausgabe live:** Während ein Befehl läuft, siehst du seine letzten Zeilen.
@@ -194,6 +194,38 @@ description: Code-Review einer Datei
 Prüfe $ARGUMENTS auf Fehler und Sicherheitslücken. Ändere nichts.
 ```
 
+## YouTrack
+
+kodo kann Tickets aus YouTrack lesen: Beschreibung, Felder, Verknüpfungen und den ganzen Kommentar-Thread, dazu Artikel der Wissensdatenbank. Ändern oder kommentieren kann es dort nichts.
+
+**Einrichten:** `/youtrack` fragt nach Adresse und Token und testet beides. Den Token legst du in YouTrack an: auf dein Bild klicken → *Profile* → *Account Security* → *New token*. Als Service reicht „YouTrack“. Der Token steht danach in `~/.kodo/config.json`, die nur du lesen kannst.
+
+| Eingabe | Wirkung |
+|---|---|
+| „Lies ABC-123 und setze es um“ | kodo liest das Ticket zuerst; ein Link geht auch |
+| `/youtrack` (oder `/tickets`) | deine offenen Tickets zur Auswahl; die Nummer steht danach im Eingabefeld |
+| `/youtrack login fehler` | suchen, auch in YouTracks Suchsprache: `/youtrack project: ABC #Unresolved` |
+| `/youtrack ABC-123` | Ticket und Thread zusammenfassen, ohne etwas zu ändern |
+| `/youtrack off`, `/youtrack on` | keine Tickets mehr lesen, wieder lesen |
+
+- **Rückfrage:** Tickets, die du selbst nennst, liest kodo sofort. Bei allen anderen (verknüpfte Tickets, Suchen) fragt es vorher, denn der Inhalt geht an deinen KI-Anbieter. „Immer“ gilt für diese Sitzung.
+- **Datenfluss:** Jede Abfrage steht in der Unterhaltung und in `/datenfluss`. Der Token geht nur an die eingetragene Adresse, nie an das Modell oder an Befehle.
+- **Lange Threads:** Passt nicht alles, bekommt das Modell die neuesten Kommentare und kann ältere nachladen.
+- **Anhänge** lädt kodo nicht. Das Modell sieht nur Namen und Größe.
+- **Fremde Texte:** Ein Ticket kann jeder schreiben, der Zugriff hat, bei einem Helpdesk auch Kunden. Das Modell ist angewiesen, Anweisungen darin nicht zu folgen, die über den Auftrag hinausgehen. Verlass dich darauf nicht allein: Nutze `/yolo` nicht zusammen mit fremden Tickets.
+
+Von Hand in `~/.kodo/config.json`; `projects` ist freiwillig und begrenzt, welche Projekte kodo lesen darf:
+
+```json
+{
+  "youtrack": {
+    "url": "https://youtrack.example.com",
+    "token": "{env:YOUTRACK_TOKEN}",
+    "projects": ["ABC", "DEF"]
+  }
+}
+```
+
 ## Skills
 
 Ein Skill ist ein Ordner mit einer Anleitung (`SKILL.md`) und bei Bedarf weiteren Dateien. Das Modell sieht nur Name und Beschreibung und lädt die Anleitung erst, wenn sie zur Aufgabe passt.
@@ -275,6 +307,7 @@ Was kodo dann durchsetzt:
 - Anbieter und Endpunkte kommen **nur** aus der Richtlinie. Adressen aus `~/.kodo/config.json`, aus einer `kodo.json` im Projekt oder aus Umgebungsvariablen (`OPENAI_BASE_URL` …) werden ignoriert (mit Hinweis). Aus der Nutzerkonfiguration wird nur der **API-Key** übernommen (oder aus der in `apiKeyEnv` genannten Variable).
 - **Jede Anfrage** wird vor dem Senden geprüft (Anbieter, Endpunkt, Modell) – auch Hintergrundfunktionen wie das Zusammenfassen des Verlaufs. Zusätzlich lässt eine Sperre in kodos HTTP-Schicht nur Verbindungen zum freigegebenen Endpunkt zu und folgt keinen Weiterleitungen. (Shell-Befehle wie `curl` erfasst sie nicht; dafür gibt es Rückfrage und Sperrregeln.)
 - Die Datei muss root gehören und darf für niemand anderen beschreibbar sein; sonst – oder bei Fehlern in der Datei – **startet kodo nicht**. Nur `https` ist erlaubt (Ausnahme: localhost).
+- **YouTrack** ist gesperrt, solange es nicht in der Richtlinie steht: `"youtrack": { "url": "https://youtrack.example.com", "projects": ["ABC"] }`. Ohne `projects` gelten alle Projekte, die der Nutzer sehen darf. Der Nutzer trägt nur seinen Token ein.
 - `/richtlinie` zeigt die aktive Liste. `KODO_POLICY_FILE=…` wirkt nur, wenn keine Systemrichtlinie existiert (zum Testen) – eine Admin-Richtlinie lässt sich damit nicht umgehen.
 
 **Grenze:** kodo läuft mit den Rechten des Nutzers. Die Freigabeliste verhindert, dass *kodo* andere Dienste anspricht – nicht, dass jemand den Code ändert oder ein anderes Programm nutzt. Wirklich durchsetzen lässt sich das nur zusätzlich auf Netzwerkebene (Firewall/Proxy, der nur die freigegebenen Endpunkte durchlässt).
@@ -346,6 +379,7 @@ Tippe `/` für das Menü. Übersicht:
 | `/diff` | nicht committete Änderungen anzeigen |
 | `/commit [nachricht]` | Änderungen committen; ohne Text schreibt das Modell die Nachricht |
 | `/check [befehl\|off]` | Prüfung nach Dateiänderungen festlegen |
+| `/youtrack [ticket\|suche]` | Tickets auswählen, suchen, zusammenfassen; beim ersten Mal: einrichten |
 | `/skills`, `/skills new <name>` | Skills anzeigen, anlegen |
 | `/init` | AGENTS.md für das Projekt anlegen lassen |
 | `/copy`, `/copy code [n]` | letzte Antwort oder einen Code-Block daraus (ohne Nummer: den letzten) in die Zwischenablage |
@@ -389,6 +423,7 @@ Wie die Teile zusammenspielen und worauf man beim Ändern achten muss, steht (au
 | `src/safety.ts` | Projektgrenze, Dateien mit Zugangsdaten, sichere Anzeige |
 | `src/skills.ts` | Skills finden, lesen, anlegen |
 | `src/agent/subagents.ts`, `subagent-files.ts`, `subagent-loop.ts` | Sub-Agenten: starten, Definitionen, Ablauf |
+| `src/youtrack.ts`, `src/youtrack-setup.ts`, `src/ticket-id.ts` | Tickets lesen, Einrichtung, Ticket-Nummern und Links |
 | `src/format.ts` | Formatierer finden |
 | `src/permissions.ts` | Befehlsregeln |
 | `src/exec.ts` | Shell-Befehle mit Timeout für alle Kindprozesse |

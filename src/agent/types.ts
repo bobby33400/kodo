@@ -2,6 +2,7 @@
 import type { PermissionRules } from "../permissions.ts";
 import type { Provider } from "../providers/types.ts";
 import type { MessageParam } from "../session.ts";
+import type { YouTrackAccess } from "../youtrack.ts";
 
 export type Mode = "build" | "plan";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -25,6 +26,8 @@ export interface AgentOptions {
   passEnv?: string[];
   /** own formatters: file pattern -> command */
   formatters?: Record<string, string>;
+  /** where tickets can be read; undefined = not set up, or not allowed by the admin */
+  youtrack?: YouTrackAccess;
   /** may this model of this provider be used? (for sub-agents with their own model) */
   modelAllowed?: (provider: string | undefined, model: string) => boolean;
 }

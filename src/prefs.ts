@@ -9,6 +9,8 @@ export interface Prefs {
   notify?: boolean;
   /** sidebar: "auto" (default) = in wide windows, and in medium ones during a job */
   sidebar?: "auto" | "on" | "off";
+  /** false: tickets are not read, although YouTrack is set up (/youtrack off) */
+  youtrack?: boolean;
   /** true: the model may use sub-agents (off by default, they cost extra tokens) */
   agents?: boolean;
   /** format changed files: true = with the project's formatter, false = never */

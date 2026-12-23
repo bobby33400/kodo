@@ -21,11 +21,13 @@
  *   types.ts          types used by others as well
  */
 import { tr } from "./i18n.ts";
-import type { FlowRecord } from "./dataflow.ts";
+import { ticketRequest, type FlowRecord } from "./dataflow.ts";
 import { PolicyError } from "./policy.ts";
 import type { CompleteArgs, Completion, Provider, ToolSpec } from "./providers/types.ts";
 import type { MessageParam, Session } from "./session.ts";
-import { activity, c, out, section } from "./ui.ts";
+import { loadPrefs } from "./prefs.ts";
+import { activity, c, flowLine, out, section } from "./ui.ts";
+import { YouTrack } from "./youtrack.ts";
 import { Approvals } from "./agent/approvals.ts";
 import { ChangeLog, type UndoResult } from "./agent/changes.ts";
 import { Instructions } from "./agent/instructions.ts";
@@ -105,7 +107,7 @@ export class Agent {
     this.opts = opts;
     this.provider = opts.provider;
     this.approvals = new Approvals(opts);
-    this.instructions = new Instructions(() => this.root);
+    this.instructions = new Instructions(() => this.root, () => this.canReadTickets);
     this.changes = new ChangeLog(() => this.root, {
       add: (note) => this.addContext(note),
       withdraw: (note) => {
@@ -125,6 +127,22 @@ export class Agent {
 
   get messages(): MessageParam[] {
     return this.session.messages;
+  }
+
+  get canReadTickets(): boolean {
+    return !!this.opts.youtrack && loadPrefs().youtrack !== false;
+  }
+
+  /** For reading tickets, or null. Every request goes into the data-flow log and is shown with `show`. */
+  youtrack(show: (r: FlowRecord) => void = flowLine): YouTrack | null {
+    const access = this.opts.youtrack;
+    if (!access || !this.canReadTickets) return null;
+    return new YouTrack(access, (what, bytes, short) => {
+      const record = ticketRequest(access.url, what, bytes, short);
+      this.flows.push(record);
+      show(record);
+      return () => (record.delivered = true);
+    });
   }
 
   /** Every request of this run, for /datenfluss. */

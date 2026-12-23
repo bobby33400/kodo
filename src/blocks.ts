@@ -52,6 +52,14 @@ export function viewResult(tool: string, result: string, error: boolean): Result
       const hits = lines.filter((l) => l && !l.startsWith("["));
       return v(hits[0] === tr`Keine Treffer` ? tr`keine Treffer` : hits.length === 1 ? tr`1 Treffer` : tr`${hits.length} Treffer`);
     }
+    case "youtrack_read": {
+      const comments = Number(raw.match(/^Comments \((\d+)/m)?.[1] ?? 0);
+      return v([raw.match(/^Title: (.*)$/m)?.[1], comments ? count(comments, tr`Kommentar`, tr`Kommentare`) : ""].filter(Boolean).join(" · "));
+    }
+    case "youtrack_search": {
+      const hits = lines.filter((l) => l.includes(" | ")).length;
+      return v(!hits ? tr`keine Treffer` : hits === 1 ? tr`1 Treffer` : tr`${hits} Treffer`);
+    }
     case "list_dir":
       return v(lines[0] === tr`(leer)` ? tr`leer` : count(lines.length, tr`Eintrag`, tr`Einträge`));
     case "bash": {

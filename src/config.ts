@@ -52,6 +52,8 @@ export interface KodoConfig {
   passEnv?: string[];
   /** own formatters, e.g. { "*.sql": "sqlfluff fix $FILE" } */
   formatters?: Record<string, string>;
+  /** reading tickets: address and personal token ("{env:NAME}" is possible); `projects` limits what may be read */
+  youtrack?: { url?: string; token?: string; projects?: string[] };
   /** notes about settings that were ignored (shown at startup) */
   warnings?: string[];
 }
@@ -110,7 +112,11 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
   if (project.permissions !== undefined || project.passEnv !== undefined || project.formatters !== undefined) {
     warnings.push(tr`Befehlsregeln aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
   }
-  if (Object.values(user.provider ?? {}).some((p) => /^(?!\{env:)./.test(p.options?.apiKey ?? p.apiKey ?? ""))) {
+  if (project.youtrack !== undefined) {
+    warnings.push(tr`YouTrack-Einstellungen aus ${projectPath} werden ignoriert – sie dürfen nur in ${userPath} stehen.`);
+  }
+  const secrets = [...Object.values(user.provider ?? {}).map((p) => p.options?.apiKey ?? p.apiKey), user.youtrack?.token];
+  if (secrets.some((s) => /^(?!\{env:)./.test(s ?? ""))) {
     const mode = await fs.stat(userPath!).then((st) => st.mode, () => 0);
     if (mode & 0o077) warnings.push(tr`${userPath} enthält einen API-Key und ist für andere Benutzer zugänglich. Abhilfe: chmod 600 ${userPath}`);
   }
@@ -122,12 +128,22 @@ export async function loadConfig(root: string): Promise<KodoConfig> {
     checks: list(project.checks, "checks", projectPath!) ?? list(user.checks, "checks", userPath!) ?? [],
     passEnv: list(user.passEnv, "passEnv", userPath!) ?? [],
     formatters: commands(user.formatters, userPath!),
+    youtrack: youtrackSettings(user.youtrack, userPath!),
     model: project.model ?? user.model,
     provider: { ...(user.provider ?? {}) },
     storeSessions: user.storeSessions === true,
     storeHistory: user.storeHistory === true,
     warnings,
   };
+}
+
+function youtrackSettings(v: unknown, file: string): KodoConfig["youtrack"] {
+  if (v === undefined) return undefined;
+  const y = v as Record<string, unknown> | null;
+  if (!y || typeof y !== "object" || ![y.url, y.token].every((x) => x === undefined || typeof x === "string") || (typeof y.url === "string" && !URL.canParse(y.url))) {
+    throw new Error(tr`${file}: "youtrack" braucht eine Adresse und einen Token, z. B. {"url": "https://youtrack.example.com", "token": "{env:YOUTRACK_TOKEN}"}.`);
+  }
+  return { url: y.url as string, token: y.token as string, projects: list(y.projects, "youtrack.projects", file) };
 }
 
 function commands(v: unknown, file: string): Record<string, string> {
@@ -144,23 +160,25 @@ function list(v: unknown, name: string, file: string): string[] | undefined {
   return v.map((x: string) => x.trim()).filter(Boolean);
 }
 
-/** Environment variables the config reads provider keys from. */
+/** Environment variables the config reads keys and tokens from. */
 export function keyVariables(cfg: KodoConfig): string[] {
-  return Object.values(cfg.provider ?? {}).flatMap((p) => (p.options?.apiKey ?? p.apiKey ?? "").match(/^\{env:(\w+)\}$/)?.[1] ?? []);
+  const secrets = [...Object.values(cfg.provider ?? {}).map((p) => p.options?.apiKey ?? p.apiKey), cfg.youtrack?.token];
+  return secrets.flatMap((s) => s?.match(/^\{env:(\w+)\}$/)?.[1] ?? []);
 }
 
 /** API key for a provider id from the user config ("apiKey" or "{env:VAR}"), if any. */
 export function userApiKey(cfg: KodoConfig, id: string): string | undefined {
   const p = cfg.provider?.[id];
-  return resolveSecret(id, p?.options?.apiKey ?? p?.apiKey);
+  return secretValue(tr`Anbieter "${id}"`, p?.options?.apiKey ?? p?.apiKey);
 }
 
-function resolveSecret(id: string, value: string | undefined): string | undefined {
+/** A key or token from the settings; "{env:NAME}" is looked up. `who` needs it, for the message when the variable is missing. */
+export function secretValue(who: string, value: string | undefined): string | undefined {
   if (!value) return undefined;
   const m = value.match(/^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/);
   if (!m) return value;
   const v = process.env[m[1]!]?.trim();
-  if (!v) throw new Error(tr`Anbieter "${id}" erwartet den Key in der Umgebungsvariable ${m[1]}, die ist aber nicht gesetzt: export ${m[1]}=…`);
+  if (!v) throw new Error(tr`${who} erwartet den Key in der Umgebungsvariable ${m[1]}, die ist aber nicht gesetzt: export ${m[1]}=…`);
   return v;
 }
 
@@ -175,7 +193,7 @@ export function customProvider(cfg: KodoConfig, id: string): ResolvedCustomProvi
     id,
     label: p.name ?? id,
     baseURL,
-    apiKey: resolveSecret(id, p.options?.apiKey ?? p.apiKey),
+    apiKey: secretValue(tr`Anbieter "${id}"`, p.options?.apiKey ?? p.apiKey),
     models: Object.keys(p.models ?? {}),
     contextLimits: Object.fromEntries(
       Object.entries(p.models ?? {})

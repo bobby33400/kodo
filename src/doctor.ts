@@ -12,10 +12,12 @@ import type { Agent } from "./agent.ts";
 import { configPaths, type KodoConfig } from "./config.ts";
 import { isGitRepo } from "./git.ts";
 import { activePolicy } from "./policy.ts";
+import { loadPrefs } from "./prefs.ts";
 import { clean } from "./safety.ts";
 import { probe } from "./setup.ts";
 import { c, out } from "./ui.ts";
 import { VERSION, updateNote } from "./version.ts";
+import { YouTrack, youtrackAccess } from "./youtrack.ts";
 
 const OLDEST_NODE = 20;
 const NARROW_WINDOW = 60;
@@ -35,7 +37,7 @@ const bad = (text: string, hint?: string): Check => ({ state: "bad", text, hint 
 /** Run all checks and print them. `problem` = why no model could be chosen. Returns false if kodo cannot work. */
 export async function runDoctor(agent: Agent | null, config: KodoConfig, root: string, signal: AbortSignal, problem?: string): Promise<boolean> {
   out(`\n${c.bold("KODO " + VERSION)}  ${c.gray(`Node ${process.version} · ${os.platform()} ${os.release()} · ${os.arch()}`)}\n\n`);
-  const checks = [checkNode, checkVersion, checkPolicy, () => checkSettings(config, root), () => checkModel(agent, problem, signal), () => checkGit(root), checkClipboard, checkWindow];
+  const checks = [checkNode, checkVersion, checkPolicy, () => checkSettings(config, root), () => checkModel(agent, problem, signal), () => checkYouTrack(config, signal), () => checkGit(root), checkClipboard, checkWindow];
   const found: Check[] = [];
   for (const check of checks) {
     for (const result of await check()) {
@@ -88,6 +90,20 @@ async function checkModel(agent: Agent | null, problem: string | undefined, sign
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   if (!trouble) return [ok(tr`Modell antwortet nach ${seconds} s: ${target}`)];
   return [bad(tr`Modell antwortet nicht: ${target}`, trouble), warn(tr`Mögliche Ursachen: VPN oder Netzwerk, falscher Key, falscher Modellname`, tr`Neu einrichten mit: kodo setup`)];
+}
+
+/** Only if it is set up; kodo works without it. */
+async function checkYouTrack(config: KodoConfig, signal: AbortSignal): Promise<Check[]> {
+  const found = youtrackAccess(config);
+  if ("problem" in found) return found.problem ? [warn(found.problem)] : [];
+  const { url } = found.access;
+  if (loadPrefs().youtrack === false) return [ok(tr`YouTrack: ausgeschaltet, einschalten mit /youtrack on`)];
+  try {
+    const user = await new YouTrack(found.access, () => () => {}).user(signal);
+    return [user ? ok(tr`YouTrack: ${url}, angemeldet als ${user}`) : warn(tr`YouTrack erkennt den Token nicht: ${url}`, tr`Neu eintragen mit: /youtrack setup`)];
+  } catch (e) {
+    return [warn(tr`YouTrack: ${url}`, (e as Error).message)];
+  }
 }
 
 const runs = (program: string, args: string[]) =>
